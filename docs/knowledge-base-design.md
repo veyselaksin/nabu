@@ -1,7 +1,8 @@
 # Knowledge base and retrieval: comparison and design (Phase 2)
 
-Status 2026-11-17: the vector-store comparison (section 1) and the
-embedding-model comparison on dictionary entries (section 2) are measured.
+Status 2026-11-21: the vector-store comparison (section 1) and the
+embedding-model comparison on dictionary entries (section 2) are measured;
+both keep what is there.
 Sections 3 to 6 are the design; section 5 says which parts of it are built.
 
 ## 1. Vector store
@@ -91,37 +92,80 @@ an official Go client. Its cost is one more process to run and supervise.
 Follow-up in the repository: the README still lists "PostgreSQL + pgvector"
 as the vector store; it should say what the code does.
 
-## 2. Embedding model (not yet run)
+## 2. Embedding model
 
 The index uses Qwen3-Embedding-0.6B (Apache-2.0, 512 of its dimensions,
-through Ollama). It was chosen without a comparison.
+through Ollama). It had been chosen without a comparison; this section is
+that comparison, for dictionary entries.
 
-Candidates, all with permissive licenses to be re-verified at download time:
+### Setup (2026-11-21)
 
-| Model | Why | Download |
-| --- | --- | --- |
-| Qwen3-Embedding-0.6B | current baseline | present |
-| BGE-M3 | multilingual; also produces sparse vectors | about 1.2 GB via Ollama |
-| multilingual-e5-large (or -base) | common strong multilingual baseline | about 2.2 GB (1.1 GB) |
+The 44,661 lexicon entries were embedded once per model into separate
+indexes (no sentences), and `nabu-translate eval-glossary` ran on the
+112-query set in both modes. Each index records how its model expects
+queries: the Qwen3 instruction, `query: ` for E5 (documents get
+`passage: `), plain text for BGE-M3. Without that, every model but Qwen3
+would have been measured with the wrong query format.
+
+| Model | License | Through | Dimensions |
+| --- | --- | --- | ---: |
+| Qwen3-Embedding-0.6B (`qwen3-embedding:0.6b`) | Apache-2.0 | Ollama library | 512 (current), 1024 |
+| BGE-M3 (`bge-m3`) | MIT | Ollama library | 1024 |
+| multilingual-e5-large (`jeffh/intfloat-multilingual-e5-large:f16`) | MIT (upstream) | community conversion on Ollama | 1024 |
+
+The E5 build is a third-party conversion that was not checked against the
+original weights; read its row as that build's result.
+
+### Results
+
+| Model | Mode | recall@1 | recall@5 | recall@10 | MRR |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Qwen3, 512 | vector only | 28.6% | 64.3% | 79.5% | 0.439 |
+| Qwen3, 1024 | vector only | 31.2% | 67.0% | 81.2% | 0.467 |
+| BGE-M3 | vector only | **42.0%** | **71.4%** | **83.0%** | **0.553** |
+| E5-large | vector only | 25.9% | 66.1% | 78.6% | 0.415 |
+| Qwen3, 512 | exact gloss + vector | **67.9%** | 83.9% | **89.3%** | **0.748** |
+| Qwen3, 1024 | exact gloss + vector | 67.0% | 83.9% | **89.3%** | 0.743 |
+| BGE-M3 | exact gloss + vector | 67.0% | **84.8%** | 86.6% | 0.745 |
+| E5-large | exact gloss + vector | 67.0% | 78.6% | 83.9% | 0.722 |
+
+The Qwen3 512 rows reproduce the earlier measurement on the full index
+(recall@5 differs by one query). One query is 0.9 points.
+
+Paired on recall@1, vector only (sign test over the queries where the two
+models disagree):
+
+| Comparison | Wins | p |
+| --- | --- | ---: |
+| BGE-M3 vs Qwen3 512 | 27 to 12 | 0.024 |
+| BGE-M3 vs Qwen3 1024 | 26 to 14 | 0.081 |
+| Qwen3 1024 vs Qwen3 512 | 8 to 5 | 0.58 |
+| E5-large vs Qwen3 512 | 16 to 19 | 0.74 |
+
+### Decision
+
+**Keep Qwen3-Embedding-0.6B at 512 dimensions.**
+
+- In the mode translation uses (exact gloss lookup first), no model is
+  better: recall@1 is set by the exact lookup, and below it BGE-M3 moves
+  some answers up and drops four others (suffocation, bandager, offering,
+  praise) out of the top 10. The protocol was to switch only for a model
+  clearly better in both modes.
+- BGE-M3 is the better model for vector search alone, by about 11 to 13
+  points of recall@1. Most of that is not the dimension count: Qwen3 at
+  1024 gains under 3 points over 512.
+- Switching would double the index (1024 dimensions) and mean re-embedding
+  all 125,879 documents for no gain in translation.
+
+Revisit when vector search carries more of the load: queries the exact
+lookup cannot answer (phrases, paraphrases), sentence retrieval (needs a
+sentence query set first), or BGE-M3's sparse vectors as a replacement for
+BM25. The four indexes and the reports are kept in
+`$NABU_DATA_DIR/rag-compare/` and `$NABU_RUNS_DIR/retrieval/` (local only).
 
 No transliteration-aware embedding model for Egyptian was found. The plan
 does not depend on one: transliterated forms are matched exactly (section 4),
 and embeddings only compare the English and German sides.
-
-Protocol: re-embed the 44,661 lexicon entries with each model and run
-`nabu-translate eval-glossary --mode similar` on the 112-query set, then the
-same for sentences once a sentence query set exists. Keep the current model
-unless another is clearly better on both.
-
-Measured so far, current model only, dictionary retrieval:
-
-| Glossary | recall@1 | recall@5 | recall@10 | MRR |
-| --- | ---: | ---: | ---: | ---: |
-| vector search only | 28.6% | 63.4% | 79.5% | 0.439 |
-| exact gloss lookup + vector search | 67.0% | 82.1% | 88.4% | 0.739 |
-
-The exact lookup moved recall@1 by 38 points. No embedding swap is likely to
-matter as much for dictionary entries, which is why it comes second.
 
 ## 3. Record schema
 
