@@ -159,7 +159,7 @@ func ExportSFT(ctx context.Context, t *Translator, sents []corpus.Sentence, engl
 		if t.opts.Vectors != nil && t.opts.Embedder != nil {
 			queries := make([]string, len(batch))
 			for j, it := range batch {
-				queries[j] = QueryText(it.input)
+				queries[j] = t.opts.Vectors.Manifest.QueryText(it.input)
 			}
 			var err error
 			if vecs, err = t.opts.Embedder.Embed(ctx, queries); err != nil {

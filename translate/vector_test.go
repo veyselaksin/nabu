@@ -124,8 +124,19 @@ func TestEmbedText(t *testing.T) {
 	if d[0].embedText() != "Brot und Bier" || d[3].embedText() != "ꜥnḫ: to live / leben" {
 		t.Errorf("%q %q", d[0].embedText(), d[3].embedText())
 	}
-	if !strings.HasPrefix(QueryText("hi"), "Instruct: ") || !strings.HasSuffix(QueryText("hi"), "\nQuery: hi") {
-		t.Error(QueryText("hi"))
+	qwen := VectorManifest{Query: QueryInstruction("qwen3-embedding:0.6b")}
+	if q := qwen.QueryText("hi"); !strings.HasPrefix(q, "Instruct: ") || !strings.HasSuffix(q, "\nQuery: hi") {
+		t.Error(q)
+	}
+	if q := (VectorManifest{Query: QueryInstruction("bge-m3")}).QueryText("hi"); q != "hi" {
+		t.Errorf("bge-m3 query %q, want plain text", q)
+	}
+	e5 := "jeffh/intfloat-multilingual-e5-large:f16"
+	if q := (VectorManifest{Query: QueryInstruction(e5), QueryPrefix: QueryPrefix(e5)}).QueryText("hi"); q != "query: hi" {
+		t.Errorf("e5 query %q", q)
+	}
+	if documentPrefix(e5) != "passage: " || documentPrefix("bge-m3") != "" {
+		t.Error("document prefixes")
 	}
 }
 
@@ -191,5 +202,28 @@ func TestBuildVectorsReusesFinishedIndex(t *testing.T) {
 	}
 	if len(emb3.texts) != len(changed) {
 		t.Errorf("other model embedded %d texts, want %d", len(emb3.texts), len(changed))
+	}
+}
+
+func TestBuildVectorsE5Prefixes(t *testing.T) {
+	dir := t.TempDir()
+	emb := &fakeEmbedder{}
+	if err := BuildVectors(context.Background(), emb, testDocs(), dir, BuildOptions{Model: "multilingual-e5-large", Dims: 4}); err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range emb.texts {
+		if !strings.HasPrefix(s, "passage: ") {
+			t.Errorf("document embedded as %q", s)
+		}
+	}
+	vx, err := LoadVectors(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if q := vx.Manifest.QueryText("bread"); q != "query: bread" {
+		t.Errorf("query %q", q)
+	}
+	if strings.HasPrefix(vx.Docs()[0].embedText(), "passage: ") {
+		t.Error("stored document carries the prefix")
 	}
 }

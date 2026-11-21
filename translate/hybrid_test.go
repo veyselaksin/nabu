@@ -16,7 +16,7 @@ func testVectors(t *testing.T) *VectorIndex {
 	dir := t.TempDir()
 	docs := append(testDocs(), Doc{ID: "c1", Kind: KindLexicon, Source: "coptic-dict", Stage: "coptic",
 		Translit: "ⲟⲉⲓⲕ", English: "bread", German: "Brot"})
-	if err := BuildVectors(context.Background(), &fakeEmbedder{}, docs, dir, BuildOptions{Model: "fake", Dims: 4}); err != nil {
+	if err := BuildVectors(context.Background(), &fakeEmbedder{}, docs, dir, BuildOptions{Model: "qwen3-embedding:fake", Dims: 4}); err != nil {
 		t.Fatal(err)
 	}
 	vx, err := LoadVectors(dir)

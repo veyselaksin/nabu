@@ -456,7 +456,7 @@ func (t *Translator) retrieve(ctx context.Context, text string, keywords []strin
 	if t.opts.Vectors == nil || t.opts.Embedder == nil {
 		return t.bm25(keywords, exclude, t.opts.Examples), nil, "bm25", ""
 	}
-	vecs, err := t.opts.Embedder.Embed(ctx, []string{QueryText(text)})
+	vecs, err := t.opts.Embedder.Embed(ctx, []string{t.opts.Vectors.Manifest.QueryText(text)})
 	if err != nil || len(vecs) == 0 {
 		return t.bm25(keywords, exclude, t.opts.Examples), nil, "bm25", fmt.Sprintf("vector search unavailable: %v", err)
 	}

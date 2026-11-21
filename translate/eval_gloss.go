@@ -150,7 +150,7 @@ func (t *Translator) Glossary(ctx context.Context, text string, keywords []strin
 	if t.opts.Vectors == nil || t.opts.Embedder == nil {
 		return nil, errors.New("translate: the glossary needs the vector index")
 	}
-	vecs, err := t.opts.Embedder.Embed(ctx, []string{QueryText(text)})
+	vecs, err := t.opts.Embedder.Embed(ctx, []string{t.opts.Vectors.Manifest.QueryText(text)})
 	if err != nil {
 		return nil, err
 	}

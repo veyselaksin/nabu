@@ -41,9 +41,8 @@ type Doc struct {
 	Date          string `json:"date,omitempty"`
 }
 
-// embedText is what gets embedded for a document. Queries carry an
-// instruction (QueryText); documents do not, as the Qwen3 embedding models
-// expect.
+// embedText is what gets embedded for a document. Documents carry no
+// instruction; queries carry one when the model expects it (QueryText).
 func (d Doc) embedText() string {
 	switch d.Kind {
 	case KindLexicon:
@@ -65,10 +64,48 @@ func (d Doc) embedText() string {
 // query is for.
 const queryInstruction = "Given an English text, retrieve Ancient Egyptian sentences and dictionary entries whose translation has the same meaning"
 
-// QueryText wraps a query in the instruction format of the Qwen3 embedding
-// models.
-func QueryText(text string) string {
-	return "Instruct: " + queryInstruction + "\nQuery: " + text
+// QueryInstruction is the instruction queries are wrapped in for model, or
+// "" for a model that takes queries as plain text. Only the Qwen3 embedding
+// models are instruction-aware; BGE-M3, for one, embeds queries and
+// documents the same way.
+func QueryInstruction(model string) string {
+	if strings.HasPrefix(model, "qwen3-embedding") {
+		return queryInstruction
+	}
+	return ""
+}
+
+// isE5 reports whether model is one of the E5 family, which was trained with
+// "query: " and "passage: " in front of every text.
+func isE5(model string) bool {
+	return strings.Contains(strings.ToLower(model), "e5-")
+}
+
+// QueryPrefix is the text put in front of plain queries for model.
+func QueryPrefix(model string) string {
+	if isE5(model) {
+		return "query: "
+	}
+	return ""
+}
+
+// documentPrefix is the text put in front of documents for model when they
+// are embedded. The index stores documents without it.
+func documentPrefix(model string) string {
+	if isE5(model) {
+		return "passage: "
+	}
+	return ""
+}
+
+// QueryText wraps a query the way the index's embedding model expects: in
+// the Qwen3 instruction format when the index records an instruction, as
+// plain text otherwise.
+func (m VectorManifest) QueryText(text string) string {
+	if m.Query == "" {
+		return m.QueryPrefix + text
+	}
+	return "Instruct: " + m.Query + "\nQuery: " + text
 }
 
 // VectorManifest describes a built vector index.
@@ -77,8 +114,11 @@ type VectorManifest struct {
 	Dims   int    `json:"dims"`
 	Docs   int    `json:"docs"`
 	Format string `json:"format"`
-	// Query is the instruction queries must be wrapped in (QueryText).
-	Query       string         `json:"query_instruction"`
+	// Query is the instruction queries must be wrapped in (QueryText);
+	// empty when the model takes plain queries.
+	Query string `json:"query_instruction,omitempty"`
+	// QueryPrefix goes in front of plain queries (E5: "query: ").
+	QueryPrefix string         `json:"query_prefix,omitempty"`
 	Kinds       map[string]int `json:"kinds"`
 	CorpusBuilt time.Time      `json:"corpus_built"`
 	Built       time.Time      `json:"built"`
@@ -327,6 +367,11 @@ func BuildVectors(ctx context.Context, emb Embedder, docs []Doc, dir string, opt
 		}
 		var vecs [][]float32
 		if len(missing) > 0 {
+			if pre := documentPrefix(opts.Model); pre != "" {
+				for k := range missing {
+					missing[k] = pre + missing[k]
+				}
+			}
 			if vecs, err = embedRetry(ctx, emb, missing); err != nil {
 				return fmt.Errorf("embedding documents %d–%d: %w", i+1, i+len(batch), err)
 			}
@@ -380,8 +425,9 @@ func BuildVectors(ctx context.Context, emb Embedder, docs []Doc, dir string, opt
 		kinds[d.Kind]++
 	}
 	m := VectorManifest{
-		Model: opts.Model, Dims: dims, Docs: len(docs), Format: vectorFormat, Query: queryInstruction,
-		Kinds: kinds, CorpusBuilt: opts.CorpusBuilt, Built: time.Now().UTC().Truncate(time.Second),
+		Model: opts.Model, Dims: dims, Docs: len(docs), Format: vectorFormat, Query: QueryInstruction(opts.Model),
+		QueryPrefix: QueryPrefix(opts.Model),
+		Kinds:       kinds, CorpusBuilt: opts.CorpusBuilt, Built: time.Now().UTC().Truncate(time.Second),
 		License: "CC-BY-SA-4.0 (derived from the corpus sources; keep local, see DATA_LICENSES.md)",
 	}
 	raw, err := json.MarshalIndent(m, "", "  ")
