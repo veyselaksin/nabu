@@ -16,6 +16,7 @@
 #   NABU_DATA_DIR=./data/corpora              corpora and the TLA lexicon
 #   NABU_CHECKPOINT_DIR=./runs/checkpoints    exported voices (vits/<language>/model.onnx)
 #   OLLAMA_MODELS=./.ollama/models            Ollama's model store (shared with a host Ollama)
+#   QDRANT_STORAGE=./.qdrant                  Qdrant's vector database storage
 # Other overrides:
 #   LLM_MODEL=qwen3:4b-instruct                       model to pull and use for translation
 #   TTS_MODEL=/checkpoints/vits/smoke/model.onnx      voice under NABU_CHECKPOINT_DIR; TTS_MODEL= disables speech
@@ -48,6 +49,19 @@ services:
         condition: service_healthy
     restart: "no"
 
+  qdrant:
+    image: qdrant/qdrant:v1.13.2
+    volumes:
+      - "${QDRANT_STORAGE:-./.qdrant}:/qdrant/storage"
+    ports:
+      - "127.0.0.1:${QDRANT_PORT:-6333}:6333"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:6333/readyz"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    restart: unless-stopped
+
   # One-shot: downloads TLA and builds the lexicon unless both already exist.
   data:
     build:
@@ -77,6 +91,8 @@ services:
       NABU_TLA_CORPUS: /data/corpora/tla/train.jsonl
       NABU_LLM_URL: http://ollama:11434/v1
       NABU_LLM_MODEL: ${LLM_MODEL:-qwen3:4b-instruct}
+      NABU_VECTOR_URL: http://qdrant:6333
+      NABU_VECTOR_COLLECTION: ${NABU_VECTOR_COLLECTION:-nabu_egy}
       NABU_TTS_MODEL: ${TTS_MODEL-/checkpoints/vits/smoke/model.onnx}
     volumes:
       - "${NABU_DATA_DIR:-./data/corpora}:/data/corpora:ro"
@@ -88,6 +104,8 @@ services:
         condition: service_completed_successfully
       ollama-pull:
         condition: service_completed_successfully
+      qdrant:
+        condition: service_healthy
     restart: unless-stopped
 
   web:

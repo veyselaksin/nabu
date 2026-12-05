@@ -150,7 +150,7 @@ func (t *Translator) Glossary(ctx context.Context, text string, keywords []strin
 	if t.opts.Vectors == nil || t.opts.Embedder == nil {
 		return nil, errors.New("translate: the glossary needs the vector index")
 	}
-	vecs, err := t.opts.Embedder.Embed(ctx, []string{t.opts.Vectors.Manifest.QueryText(text)})
+	vecs, err := t.opts.Embedder.Embed(ctx, []string{t.opts.Vectors.ManifestInfo().QueryText(text)})
 	if err != nil {
 		return nil, err
 	}
@@ -192,7 +192,7 @@ func EvaluateGlossary(ctx context.Context, t *Translator, queries []GlossQuery, 
 		rep.Mode = "similar"
 	}
 	if t.opts.Vectors != nil {
-		rep.EmbedModel = t.opts.Vectors.Manifest.Model
+		rep.EmbedModel = t.opts.Vectors.ManifestInfo().Model
 	}
 	for _, q := range queries {
 		glossary, err := t.Glossary(ctx, q.Query, nil)

@@ -42,9 +42,10 @@ func (t *Translator) lemmaExamples(glossary []Gloss, exclude func(*Doc) bool, li
 		count int
 		words int
 	}
+	docs := t.opts.Vectors.Docs()
 	var ranked []candidate
 	for index, count := range matches {
-		doc := &t.opts.Vectors.docs[index]
+		doc := &docs[index]
 		words := len(strings.Fields(doc.Translit))
 		if !t.stageOK(doc.Stage) || words == 0 || words > maxExampleWords || doc.German == "" || (exclude != nil && exclude(doc)) {
 			continue
@@ -62,7 +63,7 @@ func (t *Translator) lemmaExamples(glossary []Gloss, exclude func(*Doc) bool, li
 	})
 	var hits []ScoredDoc
 	for _, match := range ranked[:min(limit, len(ranked))] {
-		hits = append(hits, ScoredDoc{Doc: t.opts.Vectors.docs[match.index], Score: float64(match.count)})
+		hits = append(hits, ScoredDoc{Doc: docs[match.index], Score: float64(match.count)})
 	}
 	return hits
 }

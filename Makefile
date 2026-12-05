@@ -63,6 +63,8 @@ LLM_MODEL ?= qwen3:4b-instruct
 CORPUS      ?= $(NABU_DATA_DIR)/corpus/egy
 RAG_INDEX   ?= $(NABU_DATA_DIR)/rag/egy
 EMBED_MODEL ?= qwen3-embedding:0.6b
+VECTOR_URL  ?= http://127.0.0.1:6333
+VECTOR_COLLECTION ?= nabu_egy
 
 .DEFAULT_GOAL := help
 .PHONY: help test test-go test-py lint lint-go lint-py lint-web fmt build-web \
@@ -78,6 +80,8 @@ paths: ## Show where datasets, checkpoints, training runs and ML caches go
 	@echo "NABU_DATA_DIR=$(NABU_DATA_DIR)"
 	@echo "CORPUS=$(CORPUS)"
 	@echo "RAG_INDEX=$(RAG_INDEX)"
+	@echo "VECTOR_URL=$(VECTOR_URL)"
+	@echo "VECTOR_COLLECTION=$(VECTOR_COLLECTION)"
 	@echo "NABU_RUNS_DIR=$(NABU_RUNS_DIR)"
 	@echo "NABU_CHECKPOINT_DIR=$(NABU_CHECKPOINT_DIR)"
 	@echo "HF_HOME=$${HF_HOME:-(unset)}"
@@ -134,6 +138,8 @@ run-api: ## Run the API on :8080 (uses $(LEXICON), $(MODEL), $(TLA) + $(LLM_URL)
 	NABU_LLM_MODEL="$${NABU_LLM_MODEL:-$(LLM_MODEL)}" \
 	NABU_RAG_INDEX="$${NABU_RAG_INDEX:-$$([ -f "$(RAG_INDEX)/manifest.json" ] && printf '%s' "$(RAG_INDEX)")}" \
 	NABU_EMBED_MODEL="$${NABU_EMBED_MODEL:-$(EMBED_MODEL)}" \
+	NABU_VECTOR_URL="$${NABU_VECTOR_URL:-$(VECTOR_URL)}" \
+	NABU_VECTOR_COLLECTION="$${NABU_VECTOR_COLLECTION:-$(VECTOR_COLLECTION)}" \
 	NABU_ORT_LIB="$${NABU_ORT_LIB:-$$(ls "$$PWD"/.ort/lib/libonnxruntime* 2>/dev/null | head -n 1)}" \
 	  $(GO) run ./api/cmd/nabu-api
 
@@ -176,9 +182,10 @@ embed-pull: ## Download $(EMBED_MODEL) into Ollama's model store (~640 MB, Apach
 	@command -v ollama >/dev/null || { echo "Ollama (MIT) is not installed: https://ollama.com/download"; exit 1; }
 	ollama pull $(EMBED_MODEL)
 
-rag-index: ## Embed $(CORPUS) into the vector index $(RAG_INDEX) (needs Ollama + make embed-pull; resumable)
+rag-index: ## Embed $(CORPUS) into Qdrant $(VECTOR_COLLECTION) (needs Ollama + Qdrant)
 	$(GO) run ./translate/cmd/nabu-translate index --corpus "$(CORPUS)" --out "$(RAG_INDEX)" \
-	  --embed-url "$(LLM_URL)" --embed-model "$(EMBED_MODEL)"
+	  --embed-url "$(LLM_URL)" --embed-model "$(EMBED_MODEL)" \
+	  --vector-url "$(VECTOR_URL)" --collection "$(VECTOR_COLLECTION)"
 
 backfill-en: ## Machine-translate the corpus's German into English with $(LLM_MODEL) (~1 day; resumable; LIMIT=n)
 	$(GO) run ./translate/cmd/nabu-translate backfill-en --corpus "$(CORPUS)" \

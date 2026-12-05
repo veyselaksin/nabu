@@ -21,7 +21,7 @@ request runs in these steps:
    index over the TLA's German translations ranks sentences: the best match
    for each term first, then the best overall. A term of 4 or more letters
    also matches words that start with it ("Brot" matches "Brotes").
-2. With the vector index (below), the English text itself is embedded and
+2. With the Qdrant vector database (below), the English text itself is embedded and
    compared with every corpus sentence and dictionary entry. The embedding
    model is multilingual, so English finds German translations by meaning,
    without the keyword step's guesses. Only sentences usable as Middle
@@ -108,12 +108,12 @@ sources (`tla:…`, `aes:…`, `aed:…`), the German search terms, and `retriev
 `hybrid` or `bm25`. If the embedding server fails, translation falls back to
 BM25 and says why in `retrieval_note`.
 
-### The corpus and the vector index
+### The corpus and Qdrant vector database
 
 ```sh
 make corpus       # fetch all sources (~400 MB) and merge them into $(CORPUS)
 make embed-pull   # qwen3-embedding:0.6b into Ollama (~640 MB, Apache-2.0)
-make rag-index    # embed ~126k sentences and entries into $(RAG_INDEX) (~1 h the first time, resumable; a rebuild embeds only new or changed texts)
+make rag-index    # embed ~126k sentences and entries into Qdrant (~1 h the first time)
 ```
 
 `nabu-data build-corpus` merges TLA Earlier Egyptian v18, Late Egyptian v19,
@@ -123,11 +123,14 @@ intact sentences only, TLA duplicates dropped) into `sentences.jsonl`
 (44,700 entries). `manifest.json` lists the pinned source files and the
 counts. The index stores 512-dimensional vectors (Qwen3-Embedding is
 Matryoshka-trained, so a prefix is still a good embedding) as float16:
-`vectors.f16`, `docs.jsonl`, `manifest.json`. Search is brute-force cosine in
-memory (~260 MB). There is no vector database.
+The embedding vectors and document payloads live in the Qdrant collection
+`NABU_VECTOR_COLLECTION` (default `nabu_egy`). Qdrant performs indexed cosine
+search; the local `manifest.json` records the model, dimensions and corpus
+build used to create the collection.
 
 Indexes built before lemma retrieval was added still load, but need one
-`make rag-index` rebuild to include lemma IDs in `docs.jsonl`. A rebuild
+`make rag-index` rebuilds/upserts the collection to include lemma IDs in point
+payloads. A rebuild
 with unchanged texts, model and dimensions reuses the existing embeddings;
 the lemma metadata itself requires no embedding calls.
 
@@ -170,7 +173,10 @@ make run-api LLM_URL=http://127.0.0.1:8090/v1
 | `NABU_LLM_MODEL` | Model name sent to the server (Ollama needs it; llama-server ignores it). |
 | `NABU_LLM_API_KEY` | Optional bearer token. |
 | `NABU_TLA_CORPUS` | `<data root>/tla/train.jsonl` (`make run-api` sets it); required with `NABU_LLM_URL`. |
-| `NABU_RAG_INDEX` | Vector index directory (`make run-api` sets it when the index exists). Unset: BM25 only. |
+| `NABU_RAG_INDEX` | Qdrant manifest directory (`make run-api` sets it when the manifest exists). Unset: BM25 only. |
+| `NABU_VECTOR_URL` | Qdrant HTTP endpoint. Default: `http://127.0.0.1:6333`. |
+| `NABU_VECTOR_COLLECTION` | Qdrant collection. Default: `nabu_egy`. |
+| `NABU_VECTOR_API_KEY` | Optional Qdrant API key. |
 | `NABU_EMBED_MODEL` | Embedding model; must be the one the index was built with. Default `qwen3-embedding:0.6b`. |
 | `NABU_EMBED_URL` | Embeddings API root. Default: `NABU_LLM_URL`. |
 | `NABU_TRANSLATE_TIMEOUT` | Default `3m`. Other routes keep `NABU_REQUEST_TIMEOUT`. |

@@ -61,6 +61,12 @@ type Config struct {
 	// EmbedModel must be the model the index was built with. Env:
 	// NABU_EMBED_MODEL (default qwen3-embedding:0.6b).
 	EmbedModel string
+	// VectorURL is the Qdrant HTTP endpoint. Env: NABU_VECTOR_URL.
+	VectorURL string
+	// VectorCollection is the Qdrant collection. Env: NABU_VECTOR_COLLECTION.
+	VectorCollection string
+	// VectorAPIKey authenticates to Qdrant when set. Env: NABU_VECTOR_API_KEY.
+	VectorAPIKey string
 	// TranslateTimeout bounds POST /v1/translate. Env: NABU_TRANSLATE_TIMEOUT
 	// (default 3m: a language model on CPU is slow).
 	TranslateTimeout time.Duration
@@ -82,6 +88,9 @@ func FromEnv(getenv func(string) string) (Config, error) {
 		RAGIndex:             strings.TrimSpace(getenv("NABU_RAG_INDEX")),
 		EmbedURL:             strings.TrimSpace(getenv("NABU_EMBED_URL")),
 		EmbedModel:           strings.TrimSpace(getenv("NABU_EMBED_MODEL")),
+		VectorURL:            strings.TrimSpace(getenv("NABU_VECTOR_URL")),
+		VectorCollection:     strings.TrimSpace(getenv("NABU_VECTOR_COLLECTION")),
+		VectorAPIKey:         strings.TrimSpace(getenv("NABU_VECTOR_API_KEY")),
 		TranslateTimeout:     3 * time.Minute,
 		LogLevel:             slog.LevelInfo,
 		LogFormat:            "json",
@@ -131,6 +140,12 @@ func FromEnv(getenv func(string) string) (Config, error) {
 	}
 	if c.EmbedModel == "" {
 		c.EmbedModel = "qwen3-embedding:0.6b"
+	}
+	if c.VectorURL == "" {
+		c.VectorURL = "http://127.0.0.1:6333"
+	}
+	if c.VectorCollection == "" {
+		c.VectorCollection = "nabu_egy"
 	}
 	if v := getenv("NABU_TTS_THREADS"); v != "" {
 		n, err := strconv.Atoi(v)

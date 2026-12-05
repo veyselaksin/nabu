@@ -93,7 +93,7 @@ There are **no non-commercial (NC) models or weights** anywhere in the project.
 | Embeddings          | Qwen3-Embedding                                 | Apache-2.0     |
 | LLM inference       | Ollama or llama.cpp (any OpenAI-compatible server) | MIT         |
 | TTS inference       | ONNX Runtime via onnxruntime_go                 | MIT            |
-| Vector store        | Flat file searched in process (see [docs/knowledge-base-design.md](docs/knowledge-base-design.md)) | Apache-2.0 |
+| Vector store        | Qdrant collection with payload-backed corpus documents | Apache-2.0 |
 | HTTP router         | chi                                             | MIT            |
 | Training            | PyTorch, PEFT, TRL                              | BSD-3, Apache-2.0, Apache-2.0 |
 | TTS model code      | VITS, adapted from jaywalnut310/vits            | MIT            |
@@ -182,6 +182,18 @@ make llm-pull data-fetch    # qwen3:4b-instruct (~2.5 GB, Apache-2.0) + TLA
 make run-api                # translation is enabled when the corpus exists
 curl -X POST localhost:8080/v1/translate -d '{"text":"may the king live"}'
 ```
+
+Semantic retrieval uses Qdrant for embeddings and document payloads. Start it
+with `docker compose up qdrant`, then build or refresh the collection with:
+
+```sh
+make rag-index
+```
+
+The collection defaults to `nabu_egy` at `http://127.0.0.1:6333`; configure
+`NABU_VECTOR_URL`, `NABU_VECTOR_COLLECTION`, and `NABU_VECTOR_API_KEY` for a
+remote deployment. `NABU_RAG_INDEX` contains only the build manifest used to
+validate the embedding model and dimensions.
 
 Speech (also needs [uv](https://docs.astral.sh/uv/) and a C compiler for cgo):
 

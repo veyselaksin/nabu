@@ -51,7 +51,7 @@ type Options struct {
 	Model string
 	// Vectors and Embedder enable vector retrieval; without them retrieval
 	// is BM25 only.
-	Vectors  *VectorIndex
+	Vectors  VectorStore
 	Embedder Embedder
 	// Glossary is how many dictionary entries go into the prompt (default 10).
 	Glossary int
@@ -459,7 +459,7 @@ func (t *Translator) retrieve(ctx context.Context, text string, keywords []strin
 	if t.opts.Vectors == nil || t.opts.Embedder == nil {
 		return t.bm25(keywords, exclude, t.opts.Examples), nil, "bm25", ""
 	}
-	vecs, err := t.opts.Embedder.Embed(ctx, []string{t.opts.Vectors.Manifest.QueryText(text)})
+	vecs, err := t.opts.Embedder.Embed(ctx, []string{t.opts.Vectors.ManifestInfo().QueryText(text)})
 	if err != nil || len(vecs) == 0 {
 		return t.bm25(keywords, exclude, t.opts.Examples), nil, "bm25", fmt.Sprintf("vector search unavailable: %v", err)
 	}

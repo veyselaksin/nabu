@@ -119,17 +119,19 @@ func run() error {
 			if _, err := os.Stat(cfg.RAGIndex); err != nil {
 				log.Warn("vector index not found; retrieval is BM25 only (build it: make corpus rag-index)", "path", cfg.RAGIndex)
 			} else {
-				vx, err := translate.LoadRAG(cfg.RAGIndex, index)
+				vx, err := translate.LoadQdrant(context.Background(), cfg.RAGIndex, translate.QdrantOptions{
+					URL: cfg.VectorURL, Collection: cfg.VectorCollection, APIKey: cfg.VectorAPIKey,
+				})
 				if err != nil {
 					return fmt.Errorf("loading vector index (NABU_RAG_INDEX): %w", err)
 				}
-				if vx.Manifest.Model != cfg.EmbedModel {
-					return fmt.Errorf("vector index %s was built with %s, but NABU_EMBED_MODEL is %s", cfg.RAGIndex, vx.Manifest.Model, cfg.EmbedModel)
+				if vx.ManifestInfo().Model != cfg.EmbedModel {
+					return fmt.Errorf("vector index %s was built with %s, but NABU_EMBED_MODEL is %s", cfg.RAGIndex, vx.ManifestInfo().Model, cfg.EmbedModel)
 				}
 				topts.Vectors = vx
 				topts.Embedder = &translate.Client{BaseURL: cfg.EmbedURL, Model: cfg.EmbedModel, APIKey: cfg.LLMAPIKey, HTTP: &http.Client{}}
 				retrieval = "hybrid"
-				log.Info("vector index loaded", "path", cfg.RAGIndex, "docs", vx.Len(), "dims", vx.Manifest.Dims,
+				log.Info("vector database loaded", "collection", cfg.VectorCollection, "url", cfg.VectorURL, "docs", vx.Len(), "dims", vx.ManifestInfo().Dims,
 					"embed_model", cfg.EmbedModel, "embed_url", cfg.EmbedURL)
 			}
 		}

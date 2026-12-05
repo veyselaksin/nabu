@@ -150,7 +150,7 @@ func ExportSFT(ctx context.Context, t *Translator, sents []corpus.Sentence, engl
 	m := &SFTManifest{Counts: map[string]int{}, Langs: map[string]int{}, Examples: t.opts.Examples, Glossary: t.opts.Glossary,
 		License: "CC-BY-SA-4.0 (derived from the corpus sources; keep local, see DATA_LICENSES.md)"}
 	if t.opts.Vectors != nil {
-		m.Model = t.opts.Vectors.Manifest.Model
+		m.Model = t.opts.Vectors.ManifestInfo().Model
 	}
 	start := time.Now()
 	for i := 0; i < len(items); i += opts.Batch {
@@ -159,7 +159,7 @@ func ExportSFT(ctx context.Context, t *Translator, sents []corpus.Sentence, engl
 		if t.opts.Vectors != nil && t.opts.Embedder != nil {
 			queries := make([]string, len(batch))
 			for j, it := range batch {
-				queries[j] = t.opts.Vectors.Manifest.QueryText(it.input)
+				queries[j] = t.opts.Vectors.ManifestInfo().QueryText(it.input)
 			}
 			var err error
 			if vecs, err = t.opts.Embedder.Embed(ctx, queries); err != nil {

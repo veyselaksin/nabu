@@ -116,13 +116,13 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout,
 	opts := translate.Options{Examples: *examples}
 	if *ragDir != "" {
 		if _, err := os.Stat(*ragDir); err == nil {
-			vx, err := translate.LoadRAG(*ragDir, index)
+			vx, err := loadVectorStore(ctx, *ragDir, index, getenv)
 			if err != nil {
 				fmt.Fprintln(stderr, "nabu-translate:", err)
 				return 2
 			}
-			if vx.Manifest.Model != *embedModel {
-				fmt.Fprintf(stderr, "nabu-translate: the index was built with %s, not %s\n", vx.Manifest.Model, *embedModel)
+			if vx.ManifestInfo().Model != *embedModel {
+				fmt.Fprintf(stderr, "nabu-translate: the index was built with %s, not %s\n", vx.ManifestInfo().Model, *embedModel)
 				return 2
 			}
 			opts.Vectors = vx
@@ -236,12 +236,12 @@ func runEval(ctx context.Context, args []string, getenv func(string) string, std
 	}
 	opts := translate.Options{}
 	if *ragDir != "none" {
-		vx, err := translate.LoadRAG(*ragDir, index)
+		vx, err := loadVectorStore(ctx, *ragDir, index, getenv)
 		if err != nil {
 			return fail(err)
 		}
 		opts.Vectors = vx
-		opts.Embedder = &translate.Client{BaseURL: *embedURL, Model: vx.Manifest.Model, HTTP: &http.Client{}}
+		opts.Embedder = &translate.Client{BaseURL: *embedURL, Model: vx.ManifestInfo().Model, HTTP: &http.Client{}}
 	}
 	client := &translate.Client{BaseURL: *llmURL, Model: *model, APIKey: getenv("NABU_LLM_API_KEY"), HTTP: &http.Client{Timeout: 5 * time.Minute}}
 	tr := translate.New(client, index, opts)
@@ -306,7 +306,7 @@ func runEvalGlossary(ctx context.Context, args []string, getenv func(string) str
 	if err != nil {
 		return fail(err)
 	}
-	vx, err := translate.LoadRAG(*ragDir, index)
+	vx, err := loadVectorStore(ctx, *ragDir, index, getenv)
 	if err != nil {
 		return fail(err)
 	}
@@ -345,7 +345,7 @@ func runEvalGlossary(ctx context.Context, args []string, getenv func(string) str
 	if err != nil {
 		return fail(err)
 	}
-	emb := &translate.Client{BaseURL: *embedURL, Model: vx.Manifest.Model, HTTP: &http.Client{Timeout: 2 * time.Minute}}
+	emb := &translate.Client{BaseURL: *embedURL, Model: vx.ManifestInfo().Model, HTTP: &http.Client{Timeout: 2 * time.Minute}}
 	tr := translate.New(&translate.Client{}, index, translate.Options{Vectors: vx, Embedder: emb, NoExactGloss: *mode == "similar"})
 	rep, err := translate.EvaluateGlossary(ctx, tr, queries, *mode)
 	if err != nil {
@@ -407,11 +407,11 @@ func runExportSFT(ctx context.Context, args []string, getenv func(string) string
 	if err != nil {
 		return fail(err)
 	}
-	vx, err := translate.LoadRAG(*ragDir, index)
+	vx, err := loadVectorStore(ctx, *ragDir, index, getenv)
 	if err != nil {
 		return fail(err)
 	}
-	emb := &translate.Client{BaseURL: *embedURL, Model: vx.Manifest.Model, HTTP: &http.Client{Timeout: 10 * time.Minute}}
+	emb := &translate.Client{BaseURL: *embedURL, Model: vx.ManifestInfo().Model, HTTP: &http.Client{Timeout: 10 * time.Minute}}
 	tr := translate.New(&translate.Client{}, index, translate.Options{Examples: *examples, Vectors: vx, Embedder: emb, Model: "export"})
 	fmt.Fprintf(stdout, "exporting from %d sentences (%d with English) into %s\n", len(sents), len(english), *out)
 	m, err := translate.ExportSFT(ctx, tr, sents, english, *out, translate.SFTOptions{
@@ -468,6 +468,10 @@ func runIndex(ctx context.Context, args []string, getenv func(string) string, st
 	embedModel := fs.String("embed-model", envOr(getenv, "NABU_EMBED_MODEL", translate.DefaultEmbedModel), "embedding model (env NABU_EMBED_MODEL)")
 	dims := fs.Int("dims", translate.DefaultEmbedDims, "keep this many embedding dimensions (0: all)")
 	batch := fs.Int("batch", 64, "texts per embeddings request")
+	vectorURL := fs.String("vector-url", envOr(getenv, "NABU_VECTOR_URL", "http://127.0.0.1:6333"), "Qdrant HTTP endpoint (env NABU_VECTOR_URL)")
+	collection := fs.String("collection", envOr(getenv, "NABU_VECTOR_COLLECTION", "nabu_egy"), "Qdrant collection (env NABU_VECTOR_COLLECTION)")
+	vectorKey := fs.String("vector-api-key", getenv("NABU_VECTOR_API_KEY"), "Qdrant API key (env NABU_VECTOR_API_KEY)")
+	reset := fs.Bool("reset", false, "delete and recreate the Qdrant collection before indexing")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return 0
@@ -480,17 +484,24 @@ func runIndex(ctx context.Context, args []string, getenv func(string) string, st
 		return 2
 	}
 	docs := translate.CorpusDocs(sents, lex)
-	fmt.Fprintf(stdout, "embedding %d documents with %s at %s into %s\n", len(docs), *embedModel, *embedURL, *out)
+	fmt.Fprintf(stdout, "embedding %d documents with %s at %s into Qdrant %s/%s\n", len(docs), *embedModel, *embedURL, *vectorURL, *collection)
 	client := &translate.Client{BaseURL: *embedURL, Model: *embedModel, HTTP: &http.Client{Timeout: 10 * time.Minute}}
-	err = translate.BuildVectors(ctx, client, docs, *out, translate.BuildOptions{
-		Model: *embedModel, Dims: *dims, Batch: *batch, CorpusBuilt: built, Progress: stderr,
+	err = translate.BuildQdrant(ctx, client, docs, *out, translate.QdrantBuildOptions{
+		QdrantOptions: translate.QdrantOptions{URL: *vectorURL, Collection: *collection, APIKey: *vectorKey, HTTP: &http.Client{Timeout: 10 * time.Minute}},
+		BuildOptions:  translate.BuildOptions{Model: *embedModel, Dims: *dims, Batch: *batch, CorpusBuilt: built, Progress: stderr}, Reset: *reset,
 	})
 	if err != nil {
-		fmt.Fprintln(stderr, "\nnabu-translate index:", err, "(rerun to resume)")
+		fmt.Fprintln(stderr, "\nnabu-translate index:", err, "(start the required service and rerun; Qdrant upserts are idempotent)")
 		return 1
 	}
 	fmt.Fprintln(stdout, "done; license: CC BY-SA 4.0 (derived data, keep local)")
 	return 0
+}
+
+func loadVectorStore(ctx context.Context, dir string, index *translate.Index, getenv func(string) string) (*translate.QdrantIndex, error) {
+	return translate.LoadVectorStore(ctx, dir, index, translate.QdrantOptions{
+		URL: getenv("NABU_VECTOR_URL"), Collection: getenv("NABU_VECTOR_COLLECTION"), APIKey: getenv("NABU_VECTOR_API_KEY"),
+	})
 }
 
 func envOr(getenv func(string) string, key, def string) string {

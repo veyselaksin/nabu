@@ -264,9 +264,9 @@ Source: `docs/knowledge-base-design.md` (status 2026-11-23) and `translate/READM
   unique spelling+POS on both sides → 1,434 joined (218 gain English, 1,421 a
   pronunciation), 1,687 left out as homonyms; 87% share a stem where both have
   English (a floor, not a review); 1,407 entries get Coptic descendants (ORAEC).
-- Vector index `datasets/rag/egy/`: 125,879 docs × 512 dims, float16,
-  `qwen3-embedding:0.6b`, built 2026-11-16. Incremental rebuild embeds only
-  new/changed texts (218 docs in 20 s vs ~1 h).
+- Vector database: Qdrant collection `nabu_egy`, with 125,879 docs × 512 dims
+  from `qwen3-embedding:0.6b`. The local `datasets/rag/egy/manifest.json`
+  records compatibility metadata; vectors and document payloads live in Qdrant.
 
 ### Translation request flow (today)
 1. LLM generates ≤8 German keywords → BM25 over **TLA Earlier only** (prefix
@@ -303,9 +303,9 @@ Chroma 53 ms / 0.988; Milvus Lite 1.4 s. pgvector not measured (would need a
 PostgreSQL service). Current Go flat search: 12.5 ms (top-10 lexicon filtered),
 23.9 ms (top-16 sentences filtered), 45.2 ms (unfiltered); 293 MB heap.
 Bench script: `$MODELS_ROOT/apps/nabu-vdb-bench/` (outside repo).
-**Decision: keep the in-process flat index behind a small interface.**
-Revisit at >~1M vectors, filtered p95 >100 ms, or updates while serving;
-Qdrant is then first candidate.
+**Decision: use Qdrant behind a small `VectorStore` interface.** The old
+in-process flat index remains only for compatibility tests and offline
+fixtures; production indexing and serving use Qdrant.
 
 **Embedding model** (2026-11-21, lexicon-only indexes in `datasets/rag-compare/`):
 BGE-M3 best for vector-only (R@1 42.0% vs 28.6%, sign test p = 0.024) but no

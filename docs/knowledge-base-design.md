@@ -57,8 +57,8 @@ model, which take seconds each.
 
 | | Setup for Nabu | Called from Go | Metadata filter | Keyword / hybrid search | License |
 | --- | --- | --- | --- | --- | --- |
-| Flat file, in process (current) | none: two files under the data root | native | a Go function per query | Nabu's own BM25 and exact lookups, fused in Go | Nabu (Apache-2.0) |
-| Qdrant | one more server process in `start.sh` and compose | official client | yes, indexed | sparse vectors with built-in fusion | Apache-2.0 |
+| Flat file, in process (legacy compatibility) | none: two files under the data root | native | a Go function per query | Nabu's own BM25 and exact lookups, fused in Go | Nabu (Apache-2.0) |
+| Qdrant (current) | one more server process in `start.sh` and compose | REST client in `translate/qdrant.go` | yes, indexed | cosine vectors with payload-backed documents; Go fusion remains authoritative | Apache-2.0 |
 | pgvector | PostgreSQL server plus extension | through any PostgreSQL driver | SQL | PostgreSQL full-text search, combined in SQL | PostgreSQL |
 | LanceDB | embedded, but in Python, TypeScript or Rust | no official Go SDK known | SQL-like | full-text index and hybrid queries | Apache-2.0 |
 | Chroma | embedded only in Python; otherwise a server | community client, against the server | yes | limited | Apache-2.0 |
@@ -70,8 +70,9 @@ adopting any of these.
 
 ### Decision
 
-**Keep the in-process flat index, behind a small interface. Do not add a
-vector database now.**
+**Use Qdrant behind the `translate.VectorStore` interface.** The local flat
+index remains only as a compatibility implementation for tests and offline
+fixtures; production indexing and serving use Qdrant.
 
 - At this size exact search is fast enough by two orders of magnitude next
   to the language model, and it is the only option that is exact.
@@ -87,7 +88,7 @@ vector database now.**
 
 Revisit when any of these happens: more than about one million vectors,
 filtered p95 above 100 ms, or a need to update the index while serving.
-Qdrant is then the first candidate: fastest measured, indexed filters, and
+Qdrant is the production backend: fastest measured, indexed filters, and
 an official Go client. Its cost is one more process to run and supervise.
 
 Follow-up in the repository: the README still lists "PostgreSQL + pgvector"

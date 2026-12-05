@@ -129,15 +129,29 @@ type VectorManifest struct {
 
 const vectorFormat = "f16le, L2-normalized, row-major docs × dims"
 
-// VectorIndex is an in-memory, brute-force cosine index.
+// VectorIndex is the legacy in-memory, brute-force cosine index. Production
+// retrieval uses QdrantIndex; this type remains for offline fixtures and
+// backwards-compatible tests.
 type VectorIndex struct {
 	Manifest VectorManifest
 	docs     []Doc
 	vecs     []float32 // len(docs) × dims, each row L2-normalized
 }
 
+// VectorStore is the retrieval backend used by translation. Implementations
+// may be local (the legacy VectorIndex) or a remote vector database.
+type VectorStore interface {
+	Len() int
+	Docs() []Doc
+	Search(q []float32, k int, keep func(*Doc) bool) []ScoredDoc
+	ManifestInfo() VectorManifest
+}
+
 // Len returns the number of documents.
 func (vx *VectorIndex) Len() int { return len(vx.docs) }
+
+// ManifestInfo returns the metadata needed to wrap embedding queries.
+func (vx *VectorIndex) ManifestInfo() VectorManifest { return vx.Manifest }
 
 // Docs returns the documents (do not modify).
 func (vx *VectorIndex) Docs() []Doc { return vx.docs }

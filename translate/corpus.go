@@ -1,6 +1,7 @@
 package translate
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -45,8 +46,8 @@ const DefaultEmbedModel = "qwen3-embedding:0.6b"
 // in-memory index small: ~130k docs × 512 × 4 B ≈ 260 MB.
 const DefaultEmbedDims = 512
 
-// LoadRAG loads the vector index in dir and adds the forms of its
-// Middle-Egyptian-usable sentences to index's vocabulary check.
+// LoadRAG loads the legacy local flat-file index. Production callers should
+// use LoadVectorStore, which reads the same manifest and Qdrant collection.
 func LoadRAG(dir string, index *Index) (*VectorIndex, error) {
 	vx, err := LoadVectors(dir)
 	if err != nil {
@@ -55,6 +56,25 @@ func LoadRAG(dir string, index *Index) (*VectorIndex, error) {
 	if index != nil {
 		var forms []string
 		for _, d := range vx.docs {
+			if d.Kind == KindSentence && (d.Stage == "earlier" || d.Stage == "") {
+				forms = append(forms, d.Translit)
+			}
+		}
+		index.AddForms(forms)
+	}
+	return vx, nil
+}
+
+// LoadVectorStore loads the production Qdrant-backed store and augments the
+// vocabulary check with its Middle-Egyptian sentence forms.
+func LoadVectorStore(ctx context.Context, dir string, index *Index, opts QdrantOptions) (*QdrantIndex, error) {
+	vx, err := LoadQdrant(ctx, dir, opts)
+	if err != nil {
+		return nil, err
+	}
+	if index != nil {
+		var forms []string
+		for _, d := range vx.Docs() {
 			if d.Kind == KindSentence && (d.Stage == "earlier" || d.Stage == "") {
 				forms = append(forms, d.Translit)
 			}
