@@ -24,7 +24,7 @@ type fakeSynth struct {
 }
 
 func (f *fakeSynth) Info() tts.Info {
-	return tts.Info{Name: "fake@1", SampleRate: 8000, Speakers: []string{"a", "b"}, Languages: []string{"x"}}
+	return tts.Info{Name: "fake@1", Description: "Test voice description", SampleRate: 8000, Speakers: []string{"a", "b"}, Languages: []string{"x"}}
 }
 
 func (f *fakeSynth) Synthesize(_ context.Context, ipa string, p tts.Params) (*tts.Audio, error) {
@@ -181,7 +181,7 @@ func TestVoices(t *testing.T) {
 		t.Fatalf("status %d body %v", status, body)
 	}
 	model := body["model"].(map[string]any)
-	if model["name"] != "fake@1" || len(model["speakers"].([]any)) != 2 {
+	if model["name"] != "fake@1" || model["description"] != "Test voice description" || len(model["speakers"].([]any)) != 2 {
 		t.Errorf("model = %v", model)
 	}
 

@@ -1,0 +1,68 @@
+id: egy-egyptological
+language: egy
+name: Egyptological reading (not historical pronunciation)
+reference: 'Wiktionary, Appendix:Egyptian pronunciation, Consonants (Egyptological column) and Egyptological pronunciation; accessed 2026-11-27. https://en.wiktionary.org/wiki/Appendix:Egyptian_pronunciation; secondary alif: Daniel A. Werning (2015), Einführung in die hieroglyphisch-ägyptische Schrift und Sprache, §3(1), paragraph following the consonant table. https://edoc.hu-berlin.de/handle/18452/14302'
+version: 1.0.1
+reading: egyptological
+notes: 'Conventional reading. Always vocalic w; optional glottal stops omitted. Explicit suffix boundaries are retained for reading; unknown annotations are rejected.'
+graphemes:
+  # Appendix:Egyptian pronunciation, Consonants, conventional ꜣ value.
+  - { match: "ꜣ", ipa: "ɑ" }
+  # Werning (2015), §3(1), paragraph after the consonant table: secondary alif ʾ is read as short a, like ꜣ.
+  - { match: "ʾ", ipa: "ɑ" }
+  # Appendix:Egyptian pronunciation, Consonants, conventional ꜥ value.
+  - { match: "ꜥ", ipa: "ɑː" }
+  # Appendix:Egyptian pronunciation, Consonants, conventional j value.
+  - { match: "j", ipa: "i" }
+  # Appendix:Egyptian pronunciation, Consonants, conventional ꞽ value.
+  - { match: "ꞽ", ipa: "i" }
+  # Appendix:Egyptian pronunciation, Consonants, conventional i̯ value.
+  - { match: "i̯", ipa: "i" }
+  # Appendix:Egyptian pronunciation, Consonants, conventional y value.
+  - { match: "y", ipa: "iː" }
+  # Appendix:Egyptian pronunciation, Consonants, conventional w value.
+  - { match: "w", ipa: "uː" }
+  # Appendix:Egyptian pronunciation, Consonants, conventional u̯ value.
+  - { match: "u̯", ipa: "uː" }
+  # Appendix:Egyptian pronunciation, Consonants, conventional b value.
+  - { match: "b", ipa: "b" }
+  # Appendix:Egyptian pronunciation, Consonants, conventional p value.
+  - { match: "p", ipa: "p" }
+  # Appendix:Egyptian pronunciation, Consonants, conventional f value.
+  - { match: "f", ipa: "f" }
+  # Appendix:Egyptian pronunciation, Consonants, conventional m value.
+  - { match: "m", ipa: "m" }
+  # Appendix:Egyptian pronunciation, Consonants, conventional n value.
+  - { match: "n", ipa: "n" }
+  # Appendix:Egyptian pronunciation, Consonants, conventional r value.
+  - { match: "r", ipa: "r" }
+  # Appendix:Egyptian pronunciation, Consonants, conventional h value.
+  - { match: "h", ipa: "h" }
+  # Appendix:Egyptian pronunciation, Consonants, conventional ḥ value.
+  - { match: "ḥ", ipa: "ħ" }
+  # Appendix:Egyptian pronunciation, Consonants, conventional ḫ value.
+  - { match: "ḫ", ipa: "x" }
+  # Appendix:Egyptian pronunciation, Consonants, conventional ẖ value.
+  - { match: "ẖ", ipa: "ç" }
+  # Appendix:Egyptian pronunciation, Consonants, conventional z value.
+  - { match: "z", ipa: "z" }
+  # Appendix:Egyptian pronunciation, Consonants, conventional s value.
+  - { match: "s", ipa: "s" }
+  # Appendix:Egyptian pronunciation, Consonants, conventional š value.
+  - { match: "š", ipa: "ʃ" }
+  # Appendix:Egyptian pronunciation, Consonants, conventional q value.
+  - { match: "q", ipa: "k" }
+  # Appendix:Egyptian pronunciation, Consonants, conventional ḳ value.
+  - { match: "ḳ", ipa: "k" }
+  # Appendix:Egyptian pronunciation, Consonants, conventional k value.
+  - { match: "k", ipa: "k" }
+  # Appendix:Egyptian pronunciation, Consonants, conventional g value.
+  - { match: "g", ipa: "ɡ" }
+  # Appendix:Egyptian pronunciation, Consonants, conventional t value.
+  - { match: "t", ipa: "t" }
+  # Appendix:Egyptian pronunciation, Consonants, conventional ṯ value.
+  - { match: "ṯ", ipa: "t͡ʃ" }
+  # Appendix:Egyptian pronunciation, Consonants, conventional d value.
+  - { match: "d", ipa: "d" }
+  # Appendix:Egyptian pronunciation, Consonants, conventional ḏ value.
+  - { match: "ḏ", ipa: "d͡ʒ" }

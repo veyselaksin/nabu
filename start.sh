@@ -160,10 +160,15 @@ else
 	make lexicon
 fi
 
-if [ -f "$ckpt_dir/vits/smoke/model.onnx" ]; then
-	ok "voice $ckpt_dir/vits/smoke/model.onnx"
+if [ -n "${NABU_TTS_MODEL:-}" ]; then
+	[ -f "$NABU_TTS_MODEL" ] || die "voice not found: $NABU_TTS_MODEL"
+	ok "voice $NABU_TTS_MODEL"
+elif [ -f "$ckpt_dir/nabra/model.json" ]; then
+	ok "pretrained Nabra voice $ckpt_dir/nabra/model.json"
+elif [ -f "$ckpt_dir/vits/smoke/model.onnx" ]; then
+	warn "synthetic test tones loaded; make tts-pretrained installs a speech voice"
 else
-	warn "no voice at $ckpt_dir/vits/smoke/model.onnx: speech is off (make py-train tts-smoke builds one)"
+	warn "no voice installed: speech is off (set MODELS_ROOT, then make py-train tts-pretrained)"
 fi
 
 # ── 4–5: language model ────────────────────────────────────────────────

@@ -42,6 +42,9 @@ def read_rule_outputs(path: str | Path) -> RuleOutputs:
         ipa = g.get("ipa")
         if ipa:
             segs.setdefault(ipa)
+    # The sourced word processor inserts this vowel outside the grapheme table.
+    if raw.get("reading") == "egyptological":
+        segs.setdefault("ɛ")
     return RuleOutputs(
         id=raw["id"],
         version=str(raw["version"]),

@@ -2,8 +2,12 @@
 
 `registry.yaml` in this directory is the record: one entry per source that was
 evaluated, with its license, the evidence for that license, access method,
-reliability tier and a decision. This page summarizes it. Counts: 43 sources,
-26 ingest, 9 reference-only, 4 hold, 4 reject.
+reliability tier and a decision. This page summarizes it. Counts: 44 sources,
+27 ingest, 9 reference-only, 4 hold, 4 reject.
+
+On 2026-11-27, the user authorized pretrained speech. The registry now includes
+the pinned Apache-2.0 Nabra ONNX voice, installed locally by `make tts-pretrained`.
+It reads Nabu IPA with an Arabic donor voice; Egyptian pronunciation is experimental.
 
 Licenses were read on 2026-11-16 from the page or file named in each entry's
 `license_evidence`. Nothing here was assumed from memory. Where the evidence

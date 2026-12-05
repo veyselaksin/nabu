@@ -3,7 +3,7 @@
 The "speech" is tones: each IPA symbol gets a fixed pitch and each speaker a
 pitch offset, so a model can learn an alignment in a few hundred CPU steps.
 It is not speech and teaches nothing about pronunciation. Token strings are
-random sequences of the symbols a rule file can emit (default: egy-allen), so
+random sequences of the symbols a rule file can emit (default: egy-egyptological), so
 the smoke model can synthesize those rule outputs end to end.
 
     uv run nabu-tts-smoke-data   # → $NABU_DATA_DIR/tts/smoke (see nabu_tts.paths)

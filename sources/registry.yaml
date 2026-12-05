@@ -4,8 +4,23 @@
 # Licenses were read from license_evidence on the 'retrieved' date; re-check before publishing anything.
 # Sources with registered_in_code: true are pinned in data/source/source.go.
 version: 1
-updated: '2026-11-16'
+updated: '2026-11-27'
 sources:
+- key: nabra-tts
+  name: Nabra-82M v0.1 Arabic donor voice (ONNX)
+  url: https://huggingface.co/marwanelamami/Nabra-82M-v0.1-ONNX/tree/85065b0be8573aefb401f8f53e7edc37d6556186
+  languages: [ar]
+  content: [speech-model, voice-embedding]
+  license: Apache-2.0
+  license_evidence: Apache-2.0 declared in the pinned export card and original oddadmix/Nabra-82M-v0.1 card at adf6abf35c46db5f2b08803b5067a12c759b1ee1
+  share_alike: false
+  access: bulk download (pinned revision and SHA-256 hashes)
+  reliability: community
+  decision: ingest
+  reason: User authorized pretrained speech; native ONNX with direct IPA including ħ and ʕ.
+  notes: Egyptian output is experimental and unvalidated. Installer is nabu_tts.pretrained, separate from the corpus downloader. Weights stay on MODELS_ROOT.
+  retrieved: '2026-11-27'
+  registered_in_code: false
 - key: tla
   name: 'TLA: Earlier Egyptian original sentences, corpus v18, premium'
   url: https://huggingface.co/datasets/thesaurus-linguae-aegyptiae/tla-Earlier_Egyptian_original-v18-premium

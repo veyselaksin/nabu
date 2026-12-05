@@ -22,17 +22,7 @@ import { LANGUAGES, type Language } from "./languages";
 import { Card, CopyButton, Icon, Notice, Spinner, StatusPill, useElapsed, type Status } from "./ui";
 
 // Mirrors the [!IMPORTANT] callout in README.md, plus what is specific to the voice.
-const DISCLAIMER =
-  "Translations come from a language model guided by example sentences from a corpus; they are " +
-  "unchecked machine output, and modern concepts have no ancient equivalent. " +
-  "Nobody knows exactly how these languages sounded, and there are no recordings. Everything " +
-  "Nabu outputs follows a published scholarly reconstruction, named and cited with every result; " +
-  "other scholars reconstruct these languages differently. The voice was trained on recordings " +
-  "of modern languages, so it reads the reconstructed IPA with a modern speaker's voice and accent. " +
-  "Hieroglyphs are an attested spelling only where marked; otherwise they spell the word sign by sign, " +
-  "which is not how Egyptian scribes wrote. " +
-  "This is an educational and research tool, not ground truth. The rule sets shipped right now " +
-  "are placeholders for testing and are not yet sourced from their references.";
+const DISCLAIMER = "Egyptological reading is a modern convention, not historical pronunciation. Historical word readings are uncertain reconstructions with source evidence; missing and ambiguous words remain unresolved. Translations are unchecked machine output. Hieroglyph spellings are attested only where marked.";
 
 const DEFAULT_LANGUAGE: Language = LANGUAGES[0]!;
 
@@ -377,7 +367,7 @@ export function App() {
                 >
                   {langRulesets.length === 0 && <option value="">{rulesets.length ? "No rule set yet" : "Loading…"}</option>}
                   {langRulesets.map((r) => (
-                    <option key={r.id} value={r.id}>
+                    <option key={r.id} value={r.id} disabled={r.available === false}>
                       {r.name} ({r.id} v{r.version})
                     </option>
                   ))}
@@ -399,7 +389,7 @@ export function App() {
                   type="button"
                   className="btn btn-secondary"
                   onClick={() => void onSpeak()}
-                  disabled={!canSubmit || !speakAvailable}
+                  disabled={!canSubmit || !speakAvailable || (result?.ruleset === ruleset && result.complete === false)}
                   title={voiceHint}
                 >
                   {busy === "speak" ? <Spinner /> : <Icon name="play" />}
@@ -410,9 +400,10 @@ export function App() {
               {testVoice && (
                 <Notice kind="info">
                   The loaded voice ({voice?.model?.name}) is a pipeline test trained on synthetic tones: it beeps instead of
-                  speaking. A real voice has not been trained yet.
+                  speaking. Install the pretrained voice to hear speech.
                 </Notice>
               )}
+              {voice?.model?.description && <Notice kind="info">{voice.model.description}</Notice>}
             </form>
           </Card>
         </div>
@@ -440,14 +431,16 @@ export function App() {
 
           <Card
             title="Pronunciation"
-            subtitle="IPA from the selected reconstruction"
-            actions={result && !error ? <CopyButton text={result.ipa} label="IPA" /> : null}
+            subtitle="IPA from the selected reading mode"
+            actions={result && result.complete !== false && !error ? <CopyButton text={result.ipa} label="IPA" /> : null}
           >
             <div aria-live="polite">
               {error && <Notice kind="error">{error}</Notice>}
               {result && !error && (
                 <>
-                  <output className="ipa">{result.ipa === "" ? "∅" : `/${result.ipa}/`}</output>
+                  <output className="ipa">{result.complete === false ? "Incomplete reading" : result.ipa === "" ? "∅" : `/${result.ipa}/`}</output>
+                  {result.words?.map((w, i) => <div key={i}><strong>{w.form}</strong>: {w.status}
+                    {w.alternatives.map((a,j) => <p key={j}>/{a.ipa}/ — {a.label} · {a.source_ref.startsWith("https://") ? <a href={a.source_ref} target="_blank" rel="noreferrer">Source</a> : a.source_ref} · {a.license}</p>)}</div>)}
                   <p className="reference">
                     <Icon name="book" size={14} /> {result.ruleset}: {result.reference}
                   </p>
@@ -462,7 +455,7 @@ export function App() {
                     <div>
                       <strong>{testVoice ? "Test voice (synthetic tones)" : "Synthetic reading"}</strong>
                       <span className="muted">
-                        {spoken.model}, speaker {spoken.speaker}
+                        {spoken.model} · {voice?.model?.speakers[spoken.speaker] ?? `Speaker ${spoken.speaker}`}
                       </span>
                     </div>
                   </div>

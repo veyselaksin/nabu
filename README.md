@@ -18,8 +18,8 @@ reconstruction, and synthesizes speech. Every stage can be used on its own.
 > [!IMPORTANT]
 > **Nobody knows exactly how these languages sounded.** There are no recordings of
 > Middle Egyptian, Sumerian or Hittite. Everything Nabu speaks is based on a
-> **published scholarly reconstruction**, and every output is labeled with the
-> reconstruction it follows (for example `egy-allen`). Other scholars reconstruct
+> **named pronunciation convention or sourced word reconstruction**, and every output is labeled with the
+> reconstruction it follows (for example `egy-egyptological`). Other scholars reconstruct
 > these languages differently.
 >
 > Translations of modern concepts (computers, airplanes, democracy) are
@@ -65,8 +65,9 @@ English text
    a corpus lexicon (TLA). Words the lexicon doesn't have are spelled sign by
    sign from the Unicode sign list and labeled as unattested. Scribes didn't
    write that way.
-3. **Pronunciation**: a rule-based grapheme-to-phoneme engine converts the
-   transliteration to IPA according to a named reconstruction.
+3. **Pronunciation**: a sourced Egyptological reading convention supplies IPA;
+   a separate historical mode returns documented Middle Egyptian word readings
+   where available. See [pronunciation and coverage](docs/pronunciation.md).
 4. **Speech**: a VITS model that takes IPA as input synthesizes a `.wav` file.
 
 Each stage is independent. For example, you can feed a real transliteration from a
@@ -76,7 +77,7 @@ published text straight into G2P and TTS, skipping translation entirely.
 
 | Language       | Code  | Script                | Reconstruction | Status         |
 | -------------- | ----- | --------------------- | -------------- | -------------- |
-| Middle Egyptian | `egy` | Egyptian hieroglyphs | `egy-allen`    | 🚧 In progress |
+| Middle Egyptian | `egy` | Egyptian hieroglyphs | `egy-egyptological`    | 🚧 In progress |
 | Sumerian       | `sux` | Cuneiform             | TBD            | 📋 Planned     |
 | Hittite        | `hit` | Cuneiform             | TBD            | 📋 Planned     |
 
@@ -142,8 +143,8 @@ nabu/
 > Nabu is in early development. Interfaces, rule files and output formats will
 > change without notice. G2P and hieroglyph rendering work. Translation runs
 > with a general-purpose local model and is unchecked machine output. The speech
-> pipeline runs end to end, but no real voice has been trained yet (only a
-> synthetic smoke-test model).
+> pipeline supports a pretrained Arabic donor voice. Egyptian pronunciation
+> with that voice is experimental and has not been validated by an Egyptologist.
 
 Requires Go.
 
@@ -151,8 +152,8 @@ Requires Go.
 git clone https://github.com/<your-username>/nabu
 cd nabu
 
-# Transliteration → IPA, using the egy-allen reconstruction
-go run ./g2p/cmd/nabu-g2p --rules g2p/rules/egy-allen.yaml "ꜥnḫ"
+# Transliteration → IPA, using the conventional Egyptological reading
+go run ./g2p/cmd/nabu-g2p --rules g2p/rules/egy-egyptological.yaml "ꜥnḫ"
 
 # Transliteration → hieroglyphs (sign by sign; * marks unattested spellings)
 go run ./script/cmd/nabu-script "ꜥnḫ"
@@ -182,14 +183,19 @@ make run-api                # translation is enabled when the corpus exists
 curl -X POST localhost:8080/v1/translate -d '{"text":"may the king live"}'
 ```
 
-Speech pipeline smoke test (also needs [uv](https://docs.astral.sh/uv/) and a C
-compiler for cgo; trains a throwaway model on synthetic tones in a few minutes on CPU):
+Speech (also needs [uv](https://docs.astral.sh/uv/) and a C compiler for cgo):
 
 ```sh
-make py-train tts-smoke ort
-make run-api                # picks up the smoke voice (make paths shows where it is)
-curl -X POST localhost:8080/v1/speak -d '{"text":"ꜥnḫ","ruleset":"egy-allen"}' -o out.wav
+export MODELS_ROOT='/Volumes/1TB SSD/OpenSourceModels' # your mounted model drive
+make py-train tts-pretrained ort
+make run-api                # automatically selects the installed Nabra voice
+curl -X POST localhost:8080/v1/speak -d '{"text":"ꜥnḫ","ruleset":"egy-egyptological"}' -o out.wav
 ```
+
+The pinned Apache-2.0 Nabra model is about 326 MB; weights and voice data stay
+on the model drive. Runtime inference is local Go/ONNX with direct IPA input.
+`make tts-smoke` still builds a synthetic-tone pipeline test, not a speech voice.
+An explicit `NABU_TTS_MODEL` or `make run-api MODEL=...` overrides voice selection.
 
 See [tts/train/README.md](tts/train/README.md) for real training data and GPU training,
 and [CONTRIBUTING.md](CONTRIBUTING.md#3-no-corpus-data-audio-or-model-weights-in-git) for

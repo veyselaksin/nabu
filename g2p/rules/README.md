@@ -11,10 +11,10 @@ Every file here is embedded into the Go binaries and validated by
 ## Schema
 
 ```yaml
-id: egy-allen                 # required; lowercase kebab-case; must equal the file name
+id: egy-egyptological                 # required; lowercase kebab-case; must equal the file name
 language: egy                 # required; ISO 639 code (egy, sux, hit, …)
-name: Middle Egyptian (Allen) # required; human-readable
-reference: "Allen, J. P. (2013). …"  # required; full citation
+name: Egyptological reading # required; human-readable
+reference: "Wiktionary, Appendix:Egyptian pronunciation, conventional column"  # required; full citation
 version: 0.1.0                # required; bump when outputs change
 classes:                      # optional; named sets usable in contexts as {Name}
   V: [a, i, u]                #   names start with an uppercase letter
@@ -42,3 +42,11 @@ Unknown keys are rejected.
   word edges. `{Name}` expands to the members of class `Name`.
 - Whitespace that no rule matches is copied through; any other uncovered
   character is an error.
+
+## Shipped pronunciation modes
+
+See [pronunciation implementation and coverage](../../docs/pronunciation.md).
+`reading: egyptological` enables the independently implemented word processor
+(vowel insertion and the cited exception), after grapheme matching. Custom YAML
+without this key retains the original literal rule-engine behavior. Historical
+lookup is loaded from the local merged lexicon, not from a rule YAML.

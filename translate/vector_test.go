@@ -69,6 +69,7 @@ func TestBuildLoadSearch(t *testing.T) {
 	dir := t.TempDir()
 	docs := testDocs()
 	emb := &fakeEmbedder{failAfter: 2}
+	docs[0].Lemmas = []string{"aed:1", "aed:2"}
 	opts := BuildOptions{Model: "fake", Dims: 4, Batch: 2}
 	err := BuildVectors(context.Background(), emb, docs, dir, opts)
 	if err == nil {

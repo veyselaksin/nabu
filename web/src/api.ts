@@ -8,6 +8,7 @@
 const BASE = (import.meta.env.VITE_API_BASE as string | undefined) ?? "";
 
 export interface RulesetInfo {
+ available?: boolean;
   id: string;
   language: string;
   name: string;
@@ -16,6 +17,8 @@ export interface RulesetInfo {
 }
 
 export interface G2PResult {
+ complete?: boolean;
+ words?: {form: string; status: string; alternatives: {ipa: string; label: string; source_ref: string; license: string}[]}[];
   ipa: string;
   ruleset: string;
   reference: string;
@@ -103,6 +106,7 @@ export interface VoicesInfo {
   message?: string;
   model?: {
     name: string;
+    description?: string;
     sample_rate: number;
     languages: string[];
     speakers: string[];

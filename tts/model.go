@@ -18,6 +18,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"path/filepath"
 	"runtime"
 	"strconv"
 	"sync"
@@ -68,6 +69,7 @@ func DefaultLibraryPath() string {
 // Info describes a loaded model.
 type Info struct {
 	Name          string   `json:"name"`
+	Description   string   `json:"description,omitempty"`
 	Path          string   `json:"-"`
 	SampleRate    int      `json:"sample_rate"`
 	AddBlank      bool     `json:"add_blank"`
@@ -106,6 +108,7 @@ type Model struct {
 	symbols   *SymbolTable
 	maxTokens int
 	session   *ort.DynamicAdvancedSession
+	kokoro    *kokoroVoice
 }
 
 var (
@@ -131,6 +134,9 @@ func initEnvironment(libPath string) error {
 func Open(path string, opts Options) (*Model, error) {
 	if err := initEnvironment(opts.LibraryPath); err != nil {
 		return nil, err
+	}
+	if filepath.Ext(path) == ".json" {
+		return openKokoro(path, opts)
 	}
 	symbols := opts.Symbols
 	if symbols == nil {
@@ -281,6 +287,12 @@ func (m *Model) Synthesize(ctx context.Context, ipa string, p Params) (*Audio, e
 	if err != nil {
 		return nil, err
 	}
+	if m.kokoro != nil {
+		ids, err = m.kokoro.tokenize(ipa)
+		if err != nil {
+			return nil, err
+		}
+	}
 	if len(ids) == 0 {
 		return nil, ErrEmptyInput
 	}
@@ -315,14 +327,26 @@ func (m *Model) Synthesize(ctx context.Context, ipa string, p Params) (*Audio, e
 		}
 		return err
 	}
-	if err := errors.Join(
-		add(ort.NewTensor(ort.NewShape(1, int64(len(ids))), ids)),
-		add(ort.NewTensor(ort.NewShape(1), []int64{int64(p.Speaker)})),
-		add(ort.NewTensor(ort.NewShape(1), []float32{m.info.NoiseScale})),
-		add(ort.NewTensor(ort.NewShape(1), []float32{m.info.LengthScale / float32(speed)})),
-		add(ort.NewTensor(ort.NewShape(1), []float32{m.info.NoiseScaleW})),
-	); err != nil {
-		return nil, fmt.Errorf("tts: creating input tensors: %w", err)
+	var inputErr error
+	if m.kokoro != nil {
+		style := m.kokoro.styles[(len(ids)-1)*256 : len(ids)*256]
+		ids = append(append([]int64{0}, ids...), 0)
+		inputErr = errors.Join(
+			add(ort.NewTensor(ort.NewShape(1, int64(len(ids))), ids)),
+			add(ort.NewTensor(ort.NewShape(1, 256), style)),
+			add(ort.NewTensor(ort.NewShape(1), []float32{float32(speed)})),
+		)
+	} else {
+		inputErr = errors.Join(
+			add(ort.NewTensor(ort.NewShape(1, int64(len(ids))), ids)),
+			add(ort.NewTensor(ort.NewShape(1), []int64{int64(p.Speaker)})),
+			add(ort.NewTensor(ort.NewShape(1), []float32{m.info.NoiseScale})),
+			add(ort.NewTensor(ort.NewShape(1), []float32{m.info.LengthScale / float32(speed)})),
+			add(ort.NewTensor(ort.NewShape(1), []float32{m.info.NoiseScaleW})),
+		)
+	}
+	if inputErr != nil {
+		return nil, fmt.Errorf("tts: creating input tensors: %w", inputErr)
 	}
 
 	runOpts, err := ort.NewRunOptions()

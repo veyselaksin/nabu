@@ -33,6 +33,7 @@ used for.
 | Hittite source | (none chosen) | — | — | TODO(source): identify a Hittite corpus with usable terms. |
 | Mozilla Common Voice (TTS training audio) | https://commonvoice.mozilla.org/ | CC0-1.0 | No | Speech recordings, not downloaded by Nabu: get each locale from Mozilla, accepting its terms, which include not trying to identify speakers. `tts/train` hashes speaker ids. TODO(source): record the release version(s) used for each published model in its model card. |
 | Epitran map tables (TTS labels) | https://github.com/dmort27/epitran | MIT | No | Orthography → IPA rules, installed as a Python dependency, not data we ship. |
+| Nabra-82M v0.1 pretrained speech weights and ONNX export | [Original model](https://huggingface.co/oddadmix/Nabra-82M-v0.1/tree/adf6abf35c46db5f2b08803b5067a12c759b1ee1), [ONNX export](https://huggingface.co/marwanelamami/Nabra-82M-v0.1-ONNX/tree/85065b0be8573aefb401f8f53e7edc37d6556186) | Apache-2.0, declared in both pinned model cards | No | User authorized pretrained speech on 2026-11-27. SHA-256-pinned installer in `tts/train/src/nabu_tts/pretrained.py`; local weights only, never committed. Arabic donor voice, experimental Egyptian readings. |
 
 ## Decision: retrieval index and fine-tuned models (2026-11-16)
 

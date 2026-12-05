@@ -39,8 +39,8 @@ func TestBuild(t *testing.T) {
 	give := LexEntry{ID: "aed:851711", Source: "aed", Lemma: "rḏi̯", German: "geben; veranlassen", English: "to give; to cause",
 		POS: "verb: verb_irr", EnglishSource: "wiktionary-egy",
 		Pronunciations: []Pronunciation{
-			{Label: "Middle Egyptian, c. 1700 BCE", IPA: "/(ɾV)ˈtʼiːjiʔ/", Source: "wiktionary-egy"},
-			{Label: "modern Egyptological", IPA: "/rɛd͡ʒi/", Source: "wiktionary-egy"}},
+			{Label: "Middle Egyptian, c. 1700 BCE", IPA: "/(ɾV)ˈtʼiːjiʔ/", Source: "wiktionary-egy", SourceRef: "https://en.wiktionary.org/wiki/r%E1%B8%8Fj#Egyptian"},
+			{Label: "modern Egyptological", IPA: "/rɛd͡ʒi/", Source: "wiktionary-egy", SourceRef: "https://en.wiktionary.org/wiki/r%E1%B8%8Fj#Egyptian"}},
 		Coptic: []CopticForm{{ID: "coptic-dict:C9", Lemma: "ⲁⲗⲟⲩ", Dialects: []string{"S", "B"}, Source: "oraec-coptic-etymologies"}}}
 	if !reflect.DeepEqual(c.Lexicon[3], give) {
 		t.Errorf("joined entry = %+v", c.Lexicon[3])

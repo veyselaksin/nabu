@@ -14,8 +14,42 @@ in this directory.
 ## Components and licenses
 
 Every component is OSI-licensed and allows commercial use. No GPL tools
-(espeak-ng included) and no NC weights. No pretrained TTS weights are used:
-the model is trained from scratch.
+(espeak-ng included) and no NC weights. VITS can be trained from scratch;
+the user authorized an Apache-2.0 pretrained voice on 2026-11-27.
+
+## Pretrained speech voice
+
+```sh
+export MODELS_ROOT='/Volumes/1TB SSD/OpenSourceModels' # mounted external model drive
+make py-train tts-pretrained ort
+make run-api
+```
+
+The installer pins [Nabra's ONNX export](https://huggingface.co/marwanelamami/Nabra-82M-v0.1-ONNX/tree/85065b0be8573aefb401f8f53e7edc37d6556186)
+and verifies SHA-256 hashes before installation. It caches about 326 MB under
+`$MODELS_ROOT/cache/hf/nabu-pretrained/` and writes a descriptor and voice tensor
+under `$MODELS_ROOT/projects/nabu/checkpoints/nabra/`. Path overrides follow the
+usual `NABU_CHECKPOINT_DIR` and `HF_HOME` settings. Keep them on the model drive.
+
+[Nabra-82M](https://huggingface.co/oddadmix/Nabra-82M-v0.1) is an Apache-2.0
+Arabic Kokoro fine-tune with the `af_msa` voice and 24 kHz output. Go feeds
+Nabu's IPA directly into ONNX; no Arabic text frontend or espeak runs. The
+model vocabulary includes `ħ` and `ʕ`. Tie-bar affricates are encoded as the
+equivalent model tokens `ʧ` and `ʤ`; unsupported IPA is rejected, never dropped.
+The input limit is 510 model tokens. Egyptian readings are outside the donor
+voice's intended Arabic use and remain experimental, with an Arabic accent.
+Token coverage does not establish accurate Egyptian pronunciation.
+
+`make run-api` prefers this installed voice over smoke tones. `MODEL=...` or
+`NABU_TTS_MODEL=...` selects another model explicitly; `MODEL=` disables speech.
+The training/export targets still default to the separate smoke checkpoint.
+To test the installed voice:
+
+```sh
+make test-tts-integration MODEL="$MODELS_ROOT/projects/nabu/checkpoints/nabra/model.json"
+```
+
+### From-scratch training components
 
 | Piece | Choice | License |
 |---|---|---|
@@ -98,7 +132,7 @@ uv run nabu-tts-coverage --cv "kab=$DATA/commonvoice/cv-corpus-XX/kab" "mt=$DATA
 uv run nabu-tts-coverage --manifest "$DATA"/tts/*/manifest.jsonl
 ```
 
-The report lists every IPA code point that `g2p/rules/egy-allen.yaml` can emit
+The report lists every IPA code point that `g2p/rules/egy-egyptological.yaml` can emit
 (and multi-symbol outputs such as affricates, counted as substrings), with
 counts per language. Symbols with zero total are flagged **ZERO**, and those
 under `--low` (default 200) are flagged **LOW**. It also shows:
@@ -108,8 +142,8 @@ under `--low` (default 200) are flagged **LOW**. It also shows:
 - the dominant script of each locale's text against the Epitran map's script;
 - Arabic vowel marks per Arabic letter, a measure of the problem below.
 
-> While `egy-allen.yaml` is a placeholder, the report only covers its toy
-> symbols. Re-run it once the rules are sourced.
+> The reading processor also emits epenthetic /ɛ/, included by this report.
+> Historical dictionary IPA must be checked separately against the voice symbol table.
 
 ### The unvocalized-script problem
 
@@ -236,7 +270,7 @@ downloads it, checksum-verified, to `.ort/`):
 ```sh
 make ort
 NABU_TTS_MODEL="$CKPT/vits/egy/model.onnx" make run-api
-curl -X POST localhost:8080/v1/speak -d '{"text":"ꜥnḫ","ruleset":"egy-allen"}' -o out.wav
+curl -X POST localhost:8080/v1/speak -d '{"text":"ꜥnḫ","ruleset":"egy-egyptological"}' -o out.wav
 ```
 
 Listen across checkpoints with `make tts-samples MODEL=... LABEL=...` (see

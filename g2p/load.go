@@ -19,6 +19,7 @@ import (
 // fileRuleSet mirrors the on-disk YAML schema. See rules/README.md.
 type fileRuleSet struct {
 	ID        string              `yaml:"id"`
+	Reading   string              `yaml:"reading"`
 	Language  string              `yaml:"language"`
 	Name      string              `yaml:"name"`
 	Reference string              `yaml:"reference"`
@@ -97,6 +98,9 @@ func Parse(data []byte, source string) (*RuleSet, error) {
 	}
 
 	v := validator{}
+	if f.Reading != "" && f.Reading != "egyptological" {
+		v.addf("unsupported reading %q", f.Reading)
+	}
 	v.required("id", f.ID)
 	v.required("language", f.Language)
 	v.required("name", f.Name)

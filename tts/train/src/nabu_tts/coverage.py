@@ -29,7 +29,7 @@ from nabu_tts.manifest import read_manifest
 from nabu_tts.rules import RuleOutputs, read_rule_outputs
 from nabu_tts.symbols import SymbolTable, load_symbols
 
-DEFAULT_RULES = Path(__file__).resolve().parents[4] / "g2p" / "rules" / "egy-allen.yaml"
+DEFAULT_RULES = Path(__file__).resolve().parents[4] / "g2p" / "rules" / "egy-egyptological.yaml"
 
 
 @dataclass

@@ -8,7 +8,8 @@
 //     BM25 Index retrieves TLA sentences whose German translation matches;
 //  2. with a VectorIndex, the English text is also embedded and matched
 //     against every corpus sentence and dictionary entry (cross-lingual),
-//     and the two sentence rankings are fused (reciprocal-rank fusion);
+//     and sentence rankings from BM25, vectors and matched lemma IDs are
+//     fused (reciprocal-rank fusion);
 //  3. the model translates the English text, with those sentences
 //     (German translation → transliteration) as examples and the
 //     dictionary entries as a glossary.
@@ -64,10 +65,11 @@ type Options struct {
 
 // Translator translates English into Middle Egyptian transliteration.
 type Translator struct {
-	llm   Chatter
-	index *Index
-	gloss *GlossIndex // nil without a vector index (it holds the lexicon)
-	opts  Options
+	llm       Chatter
+	index     *Index
+	gloss     *GlossIndex // nil without a vector index (it holds the lexicon)
+	opts      Options
+	lemmaDocs map[string][]int
 }
 
 // New returns a Translator using llm for generation and index for retrieval
@@ -88,6 +90,7 @@ func New(llm Chatter, index *Index, opts Options) *Translator {
 	}
 	t := &Translator{llm: llm, index: index, opts: opts}
 	if opts.Vectors != nil {
+		t.lemmaDocs = indexLemmas(opts.Vectors.Docs())
 		t.gloss = NewGlossIndex(opts.Vectors.Docs(), func(id string) int {
 			aed, ok := strings.CutPrefix(id, "aed:")
 			if !ok || index == nil {
@@ -488,8 +491,8 @@ func (t *Translator) bm25(keywords []string, exclude func(*Doc) bool, k int) []H
 const minSimilarGloss = 3
 
 // retrieveVector searches the vector index with an embedded query and fuses
-// the sentences with the BM25 ranking. The glossary lists the dictionary
-// entries whose gloss is exactly a word of text or a keyword (GlossIndex)
+// the sentences with the BM25 and matched-lemma rankings. The glossary lists
+// dictionary entries whose gloss is exactly a word of text or a keyword (GlossIndex)
 // first, then the entries nearest by embedding.
 func (t *Translator) retrieveVector(q []float32, text string, keywords []string, bm25 []Hit, exclude func(*Doc) bool) ([]Hit, []Gloss) {
 	k := t.opts.Examples
@@ -523,16 +526,16 @@ func (t *Translator) retrieveVector(q []float32, text string, keywords []string,
 		glossary = append(glossary, Gloss{ID: e.ID, Source: e.Source, Lemma: e.Translit, English: e.English, EnglishSource: e.EnglishSource,
 			German: e.German, POS: e.POS, Score: e.Score, Match: MatchSimilar, Count: n})
 	}
-	return fuse(bm25, sentences, k), glossary
+	return fuse(bm25, sentences, k, t.lemmaExamples(glossary, exclude, 2*k)), glossary
 }
 
 // stageOK keeps sentences that can serve as Middle Egyptian examples: the
 // earlier stage, and texts whose stage the source does not settle.
 func (t *Translator) stageOK(stage string) bool { return stage == "earlier" || stage == "" }
 
-// fuse merges the BM25 and vector rankings by reciprocal-rank fusion and
-// returns the k best; the same sentence from both lists counts once.
-func fuse(bm25 []Hit, vec []ScoredDoc, k int) []Hit {
+// fuse merges the BM25, vector and extra rankings by reciprocal-rank fusion and
+// returns the k best; the same sentence across rankings appears once.
+func fuse(bm25 []Hit, vec []ScoredDoc, k int, extra ...[]ScoredDoc) []Hit {
 	type entry struct {
 		hit   Hit
 		score float64
@@ -553,9 +556,11 @@ func fuse(bm25 []Hit, vec []ScoredDoc, k int) []Hit {
 	for i, h := range bm25 {
 		add(h, i)
 	}
-	for i, d := range vec {
-		add(Hit{Example: Example{ID: d.ID, Source: d.Source, Stage: d.Stage, Transliteration: d.Translit,
-			Translation: d.German, Date: d.Date}}, i)
+	for _, ranking := range append([][]ScoredDoc{vec}, extra...) {
+		for rank, doc := range ranking {
+			add(Hit{Example: Example{ID: doc.ID, Source: doc.Source, Stage: doc.Stage, Transliteration: doc.Translit,
+				Translation: doc.German, Date: doc.Date}}, rank)
+		}
 	}
 	sort.SliceStable(list, func(i, j int) bool { return list[i].score > list[j].score })
 	out := make([]Hit, 0, min(k, len(list)))

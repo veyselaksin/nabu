@@ -26,7 +26,7 @@ request runs in these steps:
    model is multilingual, so English finds German translations by meaning,
    without the keyword step's guesses. Only sentences usable as Middle
    Egyptian are retrieved (stage "earlier", or undated AES texts; not Late
-   Egyptian or Demotic), and no Coptic dictionary entries. The two sentence
+   Egyptian or Demotic), and no Coptic dictionary entries. Sentence
    rankings are merged by reciprocal-rank fusion (RRF, k = 60). The 8 best
    sentences become examples. Sentences of more than 40 words are not
    retrieved.
@@ -39,6 +39,13 @@ request runs in these steps:
    `ḥqꜣ-ꜥnḫ.w`). Entries sharing a gloss are ranked by how often the lemma
    occurs in the lemmatized TLA, and at most 2 are kept per word. The
    remaining places, at least 3, go to the entries nearest by embedding.
+
+   Exact glossary matches also retrieve sentences containing the same AED
+   lemma IDs, even when their German translation uses different words.
+   Sentences matching more distinct lemmas rank first; ties prefer shorter
+   sentences, then corpus order. This third ranking joins BM25 and vector
+   results through RRF, with the same stage and held-out-text exclusions.
+   Similarity-only glossary entries do not select lemma examples.
 3. The model translates the English text, with the glossary, the examples
    (German translation → transliteration, the editor's brackets removed) and
    the corpus alphabet: every grapheme (a letter with its combining marks, so
@@ -118,6 +125,11 @@ counts. The index stores 512-dimensional vectors (Qwen3-Embedding is
 Matryoshka-trained, so a prefix is still a good embedding) as float16:
 `vectors.f16`, `docs.jsonl`, `manifest.json`. Search is brute-force cosine in
 memory (~260 MB). There is no vector database.
+
+Indexes built before lemma retrieval was added still load, but need one
+`make rag-index` rebuild to include lemma IDs in `docs.jsonl`. A rebuild
+with unchanged texts, model and dimensions reuses the existing embeddings;
+the lemma metadata itself requires no embedding calls.
 
 ## Running it
 

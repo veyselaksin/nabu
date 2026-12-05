@@ -3,7 +3,7 @@ UV      ?= uv
 NPM     ?= npm
 GO_PKGS := ./g2p/... ./script/... ./data/... ./translate/... ./tts/... ./api/...
 GO_DIRS := g2p script data translate tts api
-RULES   ?= g2p/rules/egy-allen.yaml
+RULES   ?= g2p/rules/egy-egyptological.yaml
 
 # Heavy artifacts (datasets, checkpoints, training runs) are never committed.
 # With MODELS_ROOT set (a shared model drive) they live under
@@ -42,6 +42,13 @@ SMOKE_CKPT := $(NABU_CHECKPOINT_DIR)/vits/smoke
 # to use your own copy of ONNX Runtime 1.31.0.
 ORT_LIB = $${NABU_ORT_LIB:-$$(scripts/fetch-ort.sh .ort)}
 MODEL   ?= $(SMOKE_CKPT)/model.onnx
+PRETRAINED_MODEL := $(NABU_CHECKPOINT_DIR)/nabra/model.json
+API_MODEL ?= $(MODEL)
+ifeq ($(origin MODEL),file)
+ifneq ($(shell [ -f "$(PRETRAINED_MODEL)" ] && echo yes),)
+API_MODEL = $(PRETRAINED_MODEL)
+endif
+endif
 LABEL   ?=
 # Optional TLA spelling lexicon (CC BY-SA 4.0, built locally by `make lexicon`).
 LEXICON ?= $(NABU_DATA_DIR)/tla/lexicon-egy.tsv
@@ -60,7 +67,7 @@ EMBED_MODEL ?= qwen3-embedding:0.6b
 .DEFAULT_GOAL := help
 .PHONY: help test test-go test-py lint lint-go lint-py lint-web fmt build-web \
         run-api run-web g2p wasm licenses golden clean ort py-train \
-        tts-smoke tts-smoke-data tts-smoke-train tts-export tts-samples test-tts-integration \
+        tts-pretrained tts-smoke tts-smoke-data tts-smoke-train tts-export tts-samples test-tts-integration \
         script data-fetch signs lexicon translate llm-pull run-llm paths \
         corpus-fetch corpus embed-pull rag-index backfill-en llm-data llm-train llm-serve llm-eval
 
@@ -119,8 +126,9 @@ build-web: web/node_modules ## Production build of the web demo
 run-api: ## Run the API on :8080 (uses $(LEXICON), $(MODEL), $(TLA) + $(LLM_URL) if present)
 	@have() { [ -n "$$1" ] && [ -f "$$1" ] && printf '%s' "$$1"; }; \
 	tla="$$(have "$(TLA)")"; \
+	NABU_PRONUNCIATION_LEXICON="$${NABU_PRONUNCIATION_LEXICON:-$$(have "$(CORPUS)/lexicon.jsonl")}" \
 	NABU_LEXICON="$${NABU_LEXICON:-$$(have "$(LEXICON)")}" \
-	NABU_TTS_MODEL="$${NABU_TTS_MODEL:-$$(have "$(MODEL)")}" \
+	NABU_TTS_MODEL="$${NABU_TTS_MODEL:-$$(have "$(API_MODEL)")}" \
 	NABU_TLA_CORPUS="$${NABU_TLA_CORPUS:-$$tla}" \
 	NABU_LLM_URL="$${NABU_LLM_URL:-$${tla:+$(LLM_URL)}}" \
 	NABU_LLM_MODEL="$${NABU_LLM_MODEL:-$(LLM_MODEL)}" \
@@ -212,6 +220,9 @@ ort: ## Download the pinned ONNX Runtime library (MIT, checksum-verified) into .
 
 py-train: ## Install the Python training extras (torch, epitran, mlflow, onnx, ...)
 	$(UV) sync --all-packages --all-extras
+
+tts-pretrained: ## Install the pinned Nabra speech voice on MODELS_ROOT (requires py-train)
+	$(UV) run --no-sync python -m nabu_tts.pretrained
 
 tts-smoke: tts-smoke-data tts-smoke-train tts-export ## CPU smoke run: synthetic data → train → ONNX (minutes)
 

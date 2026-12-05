@@ -14,7 +14,7 @@ make test               # go test + pytest
 make lint               # gofmt, go vet, WASM build check, ruff, tsc
 make run-api            # API on http://localhost:8080
 make run-web            # web demo on http://localhost:5173 (proxies to the API)
-make g2p && bin/nabu-g2p --rules g2p/rules/egy-allen.yaml "ꜥnḫ"
+make g2p && bin/nabu-g2p --rules g2p/rules/egy-egyptological.yaml "ꜥnḫ"
 make script && bin/nabu-script "ꜥnḫ"
 make lexicon            # optional: download TLA, build the local spelling lexicon
 

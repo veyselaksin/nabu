@@ -11,6 +11,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"reflect"
 	"sort"
 	"strings"
 	"time"
@@ -27,14 +28,15 @@ const (
 // Doc is one record of the vector index: a corpus sentence or a lexicon
 // entry, with its provenance.
 type Doc struct {
-	ID       string `json:"id"`
-	Kind     string `json:"kind"`
-	Source   string `json:"source"`
-	Stage    string `json:"stage,omitempty"`
-	TextID   string `json:"text_id,omitempty"`
-	Translit string `json:"translit"`
-	German   string `json:"de,omitempty"`
-	English  string `json:"en,omitempty"`
+	ID       string   `json:"id"`
+	Kind     string   `json:"kind"`
+	Source   string   `json:"source"`
+	Stage    string   `json:"stage,omitempty"`
+	TextID   string   `json:"text_id,omitempty"`
+	Translit string   `json:"translit"`
+	German   string   `json:"de,omitempty"`
+	English  string   `json:"en,omitempty"`
+	Lemmas   []string `json:"lemmas,omitempty"`
 	// EnglishSource names where English comes from when it is not Source.
 	EnglishSource string `json:"en_source,omitempty"`
 	POS           string `json:"pos,omitempty"`
@@ -283,8 +285,14 @@ func CorpusDocs(sentences []corpus.Sentence, lexicon []corpus.LexEntry) []Doc {
 		if n := len(strings.Fields(s.Translit)); n == 0 || n > maxExampleWords || s.German == "" {
 			continue
 		}
+		var lemmas []string
+		for _, lemma := range s.Lemmas {
+			if lemma != "" {
+				lemmas = append(lemmas, "aed:"+lemma)
+			}
+		}
 		out = append(out, Doc{ID: s.ID, Kind: KindSentence, Source: s.Source, Stage: s.Stage, TextID: s.TextID,
-			Translit: s.Translit, German: s.German, Date: s.Date})
+			Translit: s.Translit, German: s.German, Date: s.Date, Lemmas: lemmas})
 	}
 	for _, e := range lexicon {
 		if e.Lemma == "" || (e.English == "" && e.German == "") {
@@ -552,7 +560,7 @@ func resumePoint(dir string, docs []Doc, model string, wantDims int) (done, dims
 	}
 	n := min(len(stored), int(fi.Size()/int64(st.Dims*2)), len(docs))
 	for i := 0; i < n; i++ {
-		if stored[i] != docs[i] {
+		if !reflect.DeepEqual(stored[i], docs[i]) {
 			return reset()
 		}
 	}

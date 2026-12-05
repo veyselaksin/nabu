@@ -1,8 +1,9 @@
 # Knowledge base and retrieval: comparison and design (Phase 2)
 
-Status 2026-11-21: the vector-store comparison (section 1) and the
+Status 2026-11-23: the vector-store comparison (section 1) and the
 embedding-model comparison on dictionary entries (section 2) are measured;
-both keep what is there.
+both keep what is there. Lemma-driven sentence retrieval is now implemented;
+its translation-quality impact has not yet been measured.
 Sections 3 to 6 are the design; section 5 says which parts of it are built.
 
 ## 1. Vector store
@@ -205,10 +206,14 @@ response, so an answer can say what each choice rests on and how far to trust it
 
 Three changes to retrieval follow from the audit and from today's measurement:
 
-1. **Lemma-driven examples.** After the glossary picks lemmas for the words
-   of the text, retrieve sentences that contain those lemma IDs. Today
-   examples come only from the German side, through keywords the language
-   model guesses.
+1. **Lemma-driven examples (built 2026-11-23).** Exact glossary matches
+   retrieve sentences containing those AED lemma IDs. The ranking favors
+   more distinct matched lemmas, then shorter sentences, then corpus order;
+   it is fused with BM25 and dense retrieval through RRF. Stage filters and
+   evaluation exclusions apply to this ranking too. Existing indexes need
+   `make rag-index` to carry the corpus lemma IDs into the index; unchanged
+   embedding texts reuse their existing vectors. Translation-quality gains
+   still need evaluation on held-out sentences.
 2. **BM25 over the whole corpus**, not only TLA Earlier Egyptian.
 3. **Stage as a filter with a known value.** Use the ORAEC metadata and the
    UD treebank's stage labels to settle the 32,969 unknown-stage AES

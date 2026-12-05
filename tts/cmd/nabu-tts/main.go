@@ -3,7 +3,7 @@
 //
 // One utterance, from a transliteration (G2P with a rule set) or from IPA:
 //
-//	nabu-tts --model "$NABU_CHECKPOINT_DIR/vits/smoke/model.onnx" --ruleset egy-allen -o out.wav "ꜥnḫ"
+//	nabu-tts --model "$NABU_CHECKPOINT_DIR/vits/smoke/model.onnx" --ruleset egy-egyptological -o out.wav "ꜥnḫ"
 //	nabu-tts --model "$NABU_CHECKPOINT_DIR/vits/smoke/model.onnx" --ipa -o out.wav "ʕnχ"
 //
 // Evaluation samples: render a fixed list for listening and comparing
@@ -54,9 +54,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 	var c config
 	fs := flag.NewFlagSet("nabu-tts", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	fs.StringVar(&c.model, "model", os.Getenv("NABU_TTS_MODEL"), "exported .onnx model (default $NABU_TTS_MODEL)")
+	fs.StringVar(&c.model, "model", os.Getenv("NABU_TTS_MODEL"), "exported .onnx model or pretrained model.json (default $NABU_TTS_MODEL)")
 	fs.StringVar(&c.ortLib, "ort-lib", os.Getenv("NABU_ORT_LIB"), "ONNX Runtime shared library (default $NABU_ORT_LIB)")
-	fs.StringVar(&c.ruleset, "ruleset", "egy-allen", "rule set id for G2P")
+	fs.StringVar(&c.ruleset, "ruleset", "egy-egyptological", "rule set id for G2P")
 	fs.StringVar(&c.rulesDir, "rules-dir", "", "load *.yaml rule files from this directory instead of the embedded ones")
 	fs.BoolVar(&c.ipa, "ipa", false, "TEXT is IPA; skip G2P")
 	fs.IntVar(&c.speaker, "speaker", 0, "speaker index")

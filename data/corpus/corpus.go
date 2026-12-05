@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
@@ -78,9 +79,10 @@ type LexEntry struct {
 // ("modern Egyptological", "Middle Egyptian, c. 1700 BCE", …). Readings
 // labeled with a stage are reconstructions, not attested sounds.
 type Pronunciation struct {
-	Label  string `json:"label"`
-	IPA    string `json:"ipa"`
-	Source string `json:"source"`
+	SourceRef string `json:"source_ref,omitempty"`
+	Label     string `json:"label"`
+	IPA       string `json:"ipa"`
+	Source    string `json:"source"`
 }
 
 // CopticForm is a Coptic descendant of an Egyptian lemma: evidence for its
@@ -395,7 +397,7 @@ func (c *Corpus) addWiktionary(path string) error {
 			e.English, e.EnglishSource = cleanText(strings.Join(w.Glosses[:min(len(w.Glosses), maxBorrowedSenses)], "; ")), key
 		}
 		for _, p := range w.Pronunciations {
-			e.Pronunciations = append(e.Pronunciations, Pronunciation{Label: p.Label, IPA: p.IPA, Source: key})
+			e.Pronunciations = append(e.Pronunciations, Pronunciation{Label: p.Label, IPA: p.IPA, Source: key, SourceRef: "https://en.wiktionary.org/wiki/" + url.PathEscape(w.Word) + "#Egyptian"})
 		}
 	}
 	c.Manifest.Skipped[key+":not a joinable word class"] = len(entries) - func() (n int) {

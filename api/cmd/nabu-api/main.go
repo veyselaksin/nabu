@@ -57,6 +57,11 @@ func run() error {
 	if len(sets) == 0 {
 		return fmt.Errorf("no rule sets found (source: %s)", source)
 	}
+	historical, err := g2p.Historical(cfg.PronunciationLexicon)
+	if err != nil {
+		return fmt.Errorf("loading pronunciation lexicon: %w", err)
+	}
+	sets = append(sets, historical)
 	for _, rs := range sets {
 		log.Info("loaded rule set", "id", rs.ID, "version", rs.Version, "source", source)
 	}

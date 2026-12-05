@@ -101,7 +101,7 @@ func New(rulesets []*g2p.RuleSet, opts Options) (*Server, error) {
 		}
 		s.rulesets[rs.ID] = rs
 		s.summary = append(s.summary, rulesetInfo{
-			ID: rs.ID, Language: rs.Language, Name: rs.Name, Reference: rs.Reference, Version: rs.Version,
+			ID: rs.ID, Language: rs.Language, Name: rs.Name, Reference: rs.Reference, Version: rs.Version, Available: rs.Available(),
 		})
 	}
 	sort.Slice(s.summary, func(i, j int) bool { return s.summary[i].ID < s.summary[j].ID })
@@ -140,6 +140,7 @@ func (s *Server) Handler() http.Handler {
 }
 
 type rulesetInfo struct {
+	Available bool   `json:"available"`
 	ID        string `json:"id"`
 	Language  string `json:"language"`
 	Name      string `json:"name"`
@@ -171,11 +172,33 @@ func (s *Server) g2p(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &req) {
 		return
 	}
-	rs, ipa, ok := s.toIPA(w, r, req.Text, req.Ruleset)
-	if !ok {
+	if !s.checkLength(w, req.Text) {
 		return
 	}
-	writeJSON(w, http.StatusOK, g2pResponse{IPA: ipa, Ruleset: rs.ID, Reference: rs.Reference})
+	if req.Ruleset == "" {
+		writeError(w, 400, "invalid_request", "ruleset is required", nil)
+		return
+	}
+	rs, found := s.rulesets[req.Ruleset]
+	if !found {
+		writeError(w, 400, "unknown_ruleset", "Choose egy-egyptological or egy-historical; egy-allen was an unsourced placeholder", nil)
+		return
+	}
+	if !rs.Available() {
+		writeError(w, 503, "pronunciation_unavailable", "Set NABU_PRONUNCIATION_LEXICON to a rebuilt corpus lexicon.jsonl", nil)
+		return
+	}
+	result, err := rs.Convert(req.Text)
+	if err != nil {
+		var unknown *g2p.UnknownGraphemeError
+		if errors.As(err, &unknown) {
+			writeError(w, 422, "unknown_grapheme", err.Error(), map[string]any{"grapheme": unknown.Grapheme, "offset": unknown.Offset})
+		} else {
+			writeError(w, 422, "invalid_pronunciation", err.Error(), nil)
+		}
+		return
+	}
+	writeJSON(w, 200, result)
 }
 
 // toIPA validates the ruleset and text and runs G2P, writing an error
@@ -195,7 +218,19 @@ func (s *Server) toIPA(w http.ResponseWriter, r *http.Request, text, ruleset str
 		return nil, "", false
 	}
 
-	ipa, err := rs.ToIPA(text)
+	if !rs.Available() {
+		writeError(w, 503, "pronunciation_unavailable", "Set NABU_PRONUNCIATION_LEXICON to a rebuilt corpus lexicon.jsonl", nil)
+		return nil, "", false
+	}
+	result, conversionErr := rs.Convert(text)
+	if conversionErr == nil && !result.Complete {
+		writeError(w, 422, "incomplete_pronunciation", "Cannot speak unresolved or ambiguous words", map[string]any{"pronunciation": result})
+		return nil, "", false
+	}
+	ipa, err := "", conversionErr
+	if result != nil {
+		ipa = result.IPA
+	}
 	var unknown *g2p.UnknownGraphemeError
 	var badUTF8 *g2p.InvalidUTF8Error
 	switch {
@@ -209,8 +244,7 @@ func (s *Server) toIPA(w http.ResponseWriter, r *http.Request, text, ruleset str
 		writeError(w, http.StatusBadRequest, "invalid_utf8", "text is not valid UTF-8", nil)
 		return nil, "", false
 	case err != nil:
-		s.log.ErrorContext(r.Context(), "g2p failed", "err", err, "ruleset", rs.ID)
-		writeError(w, http.StatusInternalServerError, "internal", "internal error", nil)
+		writeError(w, http.StatusUnprocessableEntity, "invalid_pronunciation", err.Error(), nil)
 		return nil, "", false
 	}
 	return rs, ipa, true
@@ -296,7 +330,7 @@ var exposedHeaders = headerIPA + ", " + headerRuleset + ", " + headerRulesetVers
 	headerReference + ", " + headerModel + ", " + headerSpeaker + ", " + headerHieroglyphs
 
 const ttsUnavailable = "speech synthesis is not configured on this server: set NABU_TTS_MODEL " +
-	"to a model exported with nabu-tts-export (see tts/train/README.md)"
+	"to an exported ONNX model or pretrained model.json (see tts/train/README.md)"
 
 func (s *Server) speak(w http.ResponseWriter, r *http.Request) {
 	if s.opts.Synthesizer == nil {
@@ -472,12 +506,13 @@ type voicesResponse struct {
 }
 
 type voiceModel struct {
-	Name       string   `json:"name"`
-	SampleRate int      `json:"sample_rate"`
-	Languages  []string `json:"languages"`
-	Speakers   []string `json:"speakers"`
-	MinSpeed   float64  `json:"min_speed"`
-	MaxSpeed   float64  `json:"max_speed"`
+	Name        string   `json:"name"`
+	Description string   `json:"description,omitempty"`
+	SampleRate  int      `json:"sample_rate"`
+	Languages   []string `json:"languages"`
+	Speakers    []string `json:"speakers"`
+	MinSpeed    float64  `json:"min_speed"`
+	MaxSpeed    float64  `json:"max_speed"`
 }
 
 // voices reports whether /v1/speak is available and which speakers it has.
@@ -489,7 +524,7 @@ func (s *Server) voices(w http.ResponseWriter, _ *http.Request) {
 	}
 	info := s.opts.Synthesizer.Info()
 	writeJSON(w, http.StatusOK, voicesResponse{Available: true, Model: &voiceModel{
-		Name: info.Name, SampleRate: info.SampleRate, Languages: info.Languages, Speakers: info.Speakers,
+		Name: info.Name, Description: info.Description, SampleRate: info.SampleRate, Languages: info.Languages, Speakers: info.Speakers,
 		MinSpeed: tts.MinSpeed, MaxSpeed: tts.MaxSpeed,
 	}})
 }

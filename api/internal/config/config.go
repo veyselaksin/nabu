@@ -11,6 +11,7 @@ import (
 
 // Config is the runtime configuration of nabu-api.
 type Config struct {
+	PronunciationLexicon string // NABU_PRONUNCIATION_LEXICON: merged corpus lexicon.jsonl
 	// Addr is the listen address. Env: NABU_ADDR (default ":8080").
 	Addr string
 	// RulesDir, if set, loads *.yaml rule files from this directory instead
@@ -68,23 +69,24 @@ type Config struct {
 // FromEnv builds a Config from getenv (normally os.Getenv).
 func FromEnv(getenv func(string) string) (Config, error) {
 	c := Config{
-		Addr:             ":8080",
-		RulesDir:         strings.TrimSpace(getenv("NABU_RULES_DIR")),
-		TTSModel:         strings.TrimSpace(getenv("NABU_TTS_MODEL")),
-		ORTLibrary:       strings.TrimSpace(getenv("NABU_ORT_LIB")),
-		Lexicon:          strings.TrimSpace(getenv("NABU_LEXICON")),
-		LLMURL:           strings.TrimSpace(getenv("NABU_LLM_URL")),
-		LLMModel:         strings.TrimSpace(getenv("NABU_LLM_MODEL")),
-		LLMAPIKey:        strings.TrimSpace(getenv("NABU_LLM_API_KEY")),
-		TLACorpus:        strings.TrimSpace(getenv("NABU_TLA_CORPUS")),
-		RAGIndex:         strings.TrimSpace(getenv("NABU_RAG_INDEX")),
-		EmbedURL:         strings.TrimSpace(getenv("NABU_EMBED_URL")),
-		EmbedModel:       strings.TrimSpace(getenv("NABU_EMBED_MODEL")),
-		TranslateTimeout: 3 * time.Minute,
-		LogLevel:         slog.LevelInfo,
-		LogFormat:        "json",
-		MaxTextRunes:     2000,
-		RequestTimeout:   10 * time.Second,
+		PronunciationLexicon: strings.TrimSpace(getenv("NABU_PRONUNCIATION_LEXICON")),
+		Addr:                 ":8080",
+		RulesDir:             strings.TrimSpace(getenv("NABU_RULES_DIR")),
+		TTSModel:             strings.TrimSpace(getenv("NABU_TTS_MODEL")),
+		ORTLibrary:           strings.TrimSpace(getenv("NABU_ORT_LIB")),
+		Lexicon:              strings.TrimSpace(getenv("NABU_LEXICON")),
+		LLMURL:               strings.TrimSpace(getenv("NABU_LLM_URL")),
+		LLMModel:             strings.TrimSpace(getenv("NABU_LLM_MODEL")),
+		LLMAPIKey:            strings.TrimSpace(getenv("NABU_LLM_API_KEY")),
+		TLACorpus:            strings.TrimSpace(getenv("NABU_TLA_CORPUS")),
+		RAGIndex:             strings.TrimSpace(getenv("NABU_RAG_INDEX")),
+		EmbedURL:             strings.TrimSpace(getenv("NABU_EMBED_URL")),
+		EmbedModel:           strings.TrimSpace(getenv("NABU_EMBED_MODEL")),
+		TranslateTimeout:     3 * time.Minute,
+		LogLevel:             slog.LevelInfo,
+		LogFormat:            "json",
+		MaxTextRunes:         2000,
+		RequestTimeout:       10 * time.Second,
 	}
 	if v := getenv("NABU_ADDR"); v != "" {
 		c.Addr = v
