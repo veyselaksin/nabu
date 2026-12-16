@@ -57,6 +57,11 @@ func run() error {
 	if len(sets) == 0 {
 		return fmt.Errorf("no rule sets found (source: %s)", source)
 	}
+	historical, err := g2p.Historical(cfg.PronunciationLexicon)
+	if err != nil {
+		return fmt.Errorf("loading pronunciation lexicon: %w", err)
+	}
+	sets = append(sets, historical)
 	for _, rs := range sets {
 		log.Info("loaded rule set", "id", rs.ID, "version", rs.Version, "source", source)
 	}
@@ -65,6 +70,12 @@ func run() error {
 		Logger:         log,
 		MaxTextRunes:   cfg.MaxTextRunes,
 		RequestTimeout: cfg.RequestTimeout,
+	}
+	if cfg.VisionURL != "" {
+		opts.Reader = &translate.HieroglyphReader{BaseURL: cfg.VisionURL, Model: cfg.VisionModel, APIKey: cfg.LLMAPIKey, HTTP: &http.Client{Timeout: cfg.TranslateTimeout}}
+		log.Info("hieroglyph reader enabled", "vision_url", cfg.VisionURL, "vision_model", cfg.VisionModel)
+	} else {
+		log.Info("hieroglyph reader disabled: configure NABU_VISION_URL and NABU_VISION_MODEL")
 	}
 	if cfg.TTSModel != "" {
 		// A configured but unloadable model is a deployment error: fail fast.
@@ -108,9 +119,31 @@ func run() error {
 		}
 		client := &translate.Client{BaseURL: cfg.LLMURL, Model: cfg.LLMModel, APIKey: cfg.LLMAPIKey,
 			HTTP: &http.Client{}}
-		opts.Translator = translate.New(client, index, translate.Options{})
+		topts := translate.Options{}
+		retrieval := "bm25"
+		if cfg.RAGIndex != "" {
+			if _, err := os.Stat(cfg.RAGIndex); err != nil {
+				log.Warn("vector index not found; retrieval is BM25 only (build it: make corpus rag-index)", "path", cfg.RAGIndex)
+			} else {
+				vx, err := translate.LoadQdrant(context.Background(), cfg.RAGIndex, translate.QdrantOptions{
+					URL: cfg.VectorURL, Collection: cfg.VectorCollection, APIKey: cfg.VectorAPIKey,
+				})
+				if err != nil {
+					return fmt.Errorf("loading vector index (NABU_RAG_INDEX): %w", err)
+				}
+				if vx.ManifestInfo().Model != cfg.EmbedModel {
+					return fmt.Errorf("vector index %s was built with %s, but NABU_EMBED_MODEL is %s", cfg.RAGIndex, vx.ManifestInfo().Model, cfg.EmbedModel)
+				}
+				topts.Vectors = vx
+				topts.Embedder = &translate.Client{BaseURL: cfg.EmbedURL, Model: cfg.EmbedModel, APIKey: cfg.LLMAPIKey, HTTP: &http.Client{}}
+				retrieval = "hybrid"
+				log.Info("vector database loaded", "collection", cfg.VectorCollection, "url", cfg.VectorURL, "docs", vx.Len(), "dims", vx.ManifestInfo().Dims,
+					"embed_model", cfg.EmbedModel, "embed_url", cfg.EmbedURL)
+			}
+		}
+		opts.Translator = translate.New(client, index, topts)
 		opts.TranslatorPing = client
-		log.Info("translation enabled", "llm_url", cfg.LLMURL, "model", cfg.LLMModel,
+		log.Info("translation enabled", "llm_url", cfg.LLMURL, "model", cfg.LLMModel, "retrieval", retrieval,
 			"examples", index.Len(), "forms", index.Forms(), "corpus", cfg.TLACorpus)
 		// The model server may start later; report it without failing.
 		pingCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)

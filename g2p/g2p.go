@@ -32,6 +32,8 @@ import (
 
 // RuleSet is a compiled, validated rule file. It is safe for concurrent use.
 type RuleSet struct {
+	reading   string
+	lexicon   map[string][]Alternative
 	ID        string
 	Language  string
 	Name      string
@@ -58,6 +60,20 @@ type rule struct {
 // via errors.Is) if any part of the input is not covered by a rule, and an
 // [*InvalidUTF8Error] if the input is not valid UTF-8.
 func (r *RuleSet) ToIPA(translit string) (string, error) {
+	if r.reading != "" || r.ID == HistoricalID || r.ID == "egy-allen" {
+		result, err := r.Convert(translit)
+		if err != nil {
+			return "", err
+		}
+		if !result.Complete {
+			return "", fmt.Errorf("pronunciation incomplete: one or more words are unresolved or ambiguous")
+		}
+		return result.IPA, nil
+	}
+	return r.rawIPA(translit)
+}
+
+func (r *RuleSet) rawIPA(translit string) (string, error) {
 	if !utf8.ValidString(translit) {
 		return "", &InvalidUTF8Error{Input: translit}
 	}
@@ -128,6 +144,7 @@ func isMark(c rune) bool { return unicode.In(c, unicode.Mn, unicode.Mc, unicode.
 func newRuleSet(meta fileRuleSet, rules []*rule) *RuleSet {
 	rs := &RuleSet{
 		ID:        meta.ID,
+		reading:   meta.Reading,
 		Language:  meta.Language,
 		Name:      meta.Name,
 		Reference: meta.Reference,

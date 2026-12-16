@@ -11,6 +11,7 @@ import (
 
 // Config is the runtime configuration of nabu-api.
 type Config struct {
+	PronunciationLexicon string // NABU_PRONUNCIATION_LEXICON: merged corpus lexicon.jsonl
 	// Addr is the listen address. Env: NABU_ADDR (default ":8080").
 	Addr string
 	// RulesDir, if set, loads *.yaml rule files from this directory instead
@@ -46,10 +47,30 @@ type Config struct {
 	LLMModel string
 	// LLMAPIKey is sent as a bearer token if set. Env: NABU_LLM_API_KEY.
 	LLMAPIKey string
+	// VisionURL and VisionModel configure the multimodal reader; both are
+	// required. Env: NABU_VISION_URL and NABU_VISION_MODEL.
+	VisionURL   string
+	VisionModel string
 	// TLACorpus is the TLA train.jsonl downloaded by `nabu-data fetch tla`,
 	// used for retrieval and the vocabulary check. Required with LLMURL.
 	// Env: NABU_TLA_CORPUS.
 	TLACorpus string
+	// RAGIndex is the vector index built by `nabu-translate index`. If set,
+	// translation retrieves by meaning (embeddings) as well as by German
+	// keywords, and adds dictionary entries. Env: NABU_RAG_INDEX.
+	RAGIndex string
+	// EmbedURL is the OpenAI-compatible API serving EmbedModel. Env:
+	// NABU_EMBED_URL (default: LLMURL).
+	EmbedURL string
+	// EmbedModel must be the model the index was built with. Env:
+	// NABU_EMBED_MODEL (default qwen3-embedding:0.6b).
+	EmbedModel string
+	// VectorURL is the Qdrant HTTP endpoint. Env: NABU_VECTOR_URL.
+	VectorURL string
+	// VectorCollection is the Qdrant collection. Env: NABU_VECTOR_COLLECTION.
+	VectorCollection string
+	// VectorAPIKey authenticates to Qdrant when set. Env: NABU_VECTOR_API_KEY.
+	VectorAPIKey string
 	// TranslateTimeout bounds POST /v1/translate. Env: NABU_TRANSLATE_TIMEOUT
 	// (default 3m: a language model on CPU is slow).
 	TranslateTimeout time.Duration
@@ -58,20 +79,29 @@ type Config struct {
 // FromEnv builds a Config from getenv (normally os.Getenv).
 func FromEnv(getenv func(string) string) (Config, error) {
 	c := Config{
-		Addr:             ":8080",
-		RulesDir:         strings.TrimSpace(getenv("NABU_RULES_DIR")),
-		TTSModel:         strings.TrimSpace(getenv("NABU_TTS_MODEL")),
-		ORTLibrary:       strings.TrimSpace(getenv("NABU_ORT_LIB")),
-		Lexicon:          strings.TrimSpace(getenv("NABU_LEXICON")),
-		LLMURL:           strings.TrimSpace(getenv("NABU_LLM_URL")),
-		LLMModel:         strings.TrimSpace(getenv("NABU_LLM_MODEL")),
-		LLMAPIKey:        strings.TrimSpace(getenv("NABU_LLM_API_KEY")),
-		TLACorpus:        strings.TrimSpace(getenv("NABU_TLA_CORPUS")),
-		TranslateTimeout: 3 * time.Minute,
-		LogLevel:         slog.LevelInfo,
-		LogFormat:        "json",
-		MaxTextRunes:     2000,
-		RequestTimeout:   10 * time.Second,
+		PronunciationLexicon: strings.TrimSpace(getenv("NABU_PRONUNCIATION_LEXICON")),
+		Addr:                 ":8080",
+		RulesDir:             strings.TrimSpace(getenv("NABU_RULES_DIR")),
+		TTSModel:             strings.TrimSpace(getenv("NABU_TTS_MODEL")),
+		ORTLibrary:           strings.TrimSpace(getenv("NABU_ORT_LIB")),
+		Lexicon:              strings.TrimSpace(getenv("NABU_LEXICON")),
+		LLMURL:               strings.TrimSpace(getenv("NABU_LLM_URL")),
+		LLMModel:             strings.TrimSpace(getenv("NABU_LLM_MODEL")),
+		LLMAPIKey:            strings.TrimSpace(getenv("NABU_LLM_API_KEY")),
+		VisionURL:            strings.TrimSpace(getenv("NABU_VISION_URL")),
+		VisionModel:          strings.TrimSpace(getenv("NABU_VISION_MODEL")),
+		TLACorpus:            strings.TrimSpace(getenv("NABU_TLA_CORPUS")),
+		RAGIndex:             strings.TrimSpace(getenv("NABU_RAG_INDEX")),
+		EmbedURL:             strings.TrimSpace(getenv("NABU_EMBED_URL")),
+		EmbedModel:           strings.TrimSpace(getenv("NABU_EMBED_MODEL")),
+		VectorURL:            strings.TrimSpace(getenv("NABU_VECTOR_URL")),
+		VectorCollection:     strings.TrimSpace(getenv("NABU_VECTOR_COLLECTION")),
+		VectorAPIKey:         strings.TrimSpace(getenv("NABU_VECTOR_API_KEY")),
+		TranslateTimeout:     3 * time.Minute,
+		LogLevel:             slog.LevelInfo,
+		LogFormat:            "json",
+		MaxTextRunes:         2000,
+		RequestTimeout:       10 * time.Second,
 	}
 	if v := getenv("NABU_ADDR"); v != "" {
 		c.Addr = v
@@ -110,6 +140,21 @@ func FromEnv(getenv func(string) string) (Config, error) {
 	}
 	if c.LLMURL != "" && c.TLACorpus == "" {
 		return c, fmt.Errorf("NABU_TLA_CORPUS must be set when NABU_LLM_URL is set (run: make data-fetch)")
+	}
+	if (c.VisionURL == "") != (c.VisionModel == "") {
+		return c, fmt.Errorf("NABU_VISION_URL and NABU_VISION_MODEL must be configured together")
+	}
+	if c.EmbedURL == "" {
+		c.EmbedURL = c.LLMURL
+	}
+	if c.EmbedModel == "" {
+		c.EmbedModel = "qwen3-embedding:0.6b"
+	}
+	if c.VectorURL == "" {
+		c.VectorURL = "http://127.0.0.1:6333"
+	}
+	if c.VectorCollection == "" {
+		c.VectorCollection = "nabu_egy"
 	}
 	if v := getenv("NABU_TTS_THREADS"); v != "" {
 		n, err := strconv.Atoi(v)

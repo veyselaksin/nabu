@@ -26,7 +26,7 @@ func TestRun(t *testing.T) {
 		{name: "json", args: []string{"--rules", fixture, "--json", "ꜥnḫ", "ḥt"}, golden: "json.golden"},
 		{name: "stdin", args: []string{"--rules", fixture}, stdin: "ꜥnḫ\nḥt\n", golden: "stdin.golden"},
 		{name: "unknown grapheme", args: []string{"--rules", fixture, "ꜥnz", "ḥt"}, wantStatus: 1, golden: "unknown.golden", wantStderr: `unknown grapheme "z"`},
-		{name: "missing rules flag", args: []string{"ꜥnḫ"}, wantStatus: 2, wantStderr: "--rules is required"},
+		{name: "default reading", args: []string{"ꜥnḫ"}, wantStatus: 0},
 		{name: "bad rules path", args: []string{"--rules", "does-not-exist.yaml", "x"}, wantStatus: 2, wantStderr: "does-not-exist.yaml"},
 		{name: "help", args: []string{"-h"}, wantStatus: 0, wantStderr: "usage: nabu-g2p"},
 	}

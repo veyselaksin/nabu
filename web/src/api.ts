@@ -8,6 +8,7 @@
 const BASE = (import.meta.env.VITE_API_BASE as string | undefined) ?? "";
 
 export interface RulesetInfo {
+ available?: boolean;
   id: string;
   language: string;
   name: string;
@@ -16,6 +17,8 @@ export interface RulesetInfo {
 }
 
 export interface G2PResult {
+ complete?: boolean;
+ words?: {form: string; status: string; alternatives: {ipa: string; label: string; source_ref: string; license: string}[]}[];
   ipa: string;
   ruleset: string;
   reference: string;
@@ -36,9 +39,11 @@ export class ApiError extends Error {
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   let res: Response;
   try {
+    const headers = { ...init?.headers } as Record<string, string>;
+    if (!(init?.body instanceof FormData)) headers["Content-Type"] = "application/json";
     res = await fetch(BASE + path, {
       ...init,
-      headers: { "Content-Type": "application/json", ...init?.headers },
+      headers,
     });
   } catch {
     throw new ApiError(0, "network", "Could not reach the Nabu API. Is it running? (make run-api)");
@@ -50,6 +55,33 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     throw new ApiError(res.status, err?.code ?? "http_error", err?.message ?? `HTTP ${res.status}`, err?.details);
   }
   return body as T;
+}
+
+export interface HieroglyphReading {
+  transliteration: string;
+  english: string;
+  notes?: string;
+  model: string;
+}
+
+export interface ReaderInfo {
+  available: boolean;
+  message?: string;
+  model?: string;
+}
+
+export function reader(): Promise<ReaderInfo> {
+  return request<ReaderInfo>("/v1/reader");
+}
+
+export function readHieroglyphText(text: string): Promise<HieroglyphReading> {
+  return request<HieroglyphReading>("/v1/read", { method: "POST", body: JSON.stringify({ text }) });
+}
+
+export function readHieroglyphImage(image: File): Promise<HieroglyphReading> {
+  const form = new FormData();
+  form.append("image", image);
+  return request<HieroglyphReading>("/v1/read-image", { method: "POST", body: form });
 }
 
 export async function listRulesets(): Promise<RulesetInfo[]> {
@@ -103,6 +135,7 @@ export interface VoicesInfo {
   message?: string;
   model?: {
     name: string;
+    description?: string;
     sample_rate: number;
     languages: string[];
     speakers: string[];
@@ -184,32 +217,86 @@ export function translator(): Promise<TranslatorInfo> {
 }
 
 export interface TranslationExample {
+  /** Record ID and source key ("tla", "aes", …); stage when known. */
+  id?: string;
+  source?: string;
+  stage?: string;
   transliteration: string;
-  /** The TLA editors' German translation. */
+  /** The editors' German translation. */
   translation: string;
   date_not_before?: string;
   date_not_after?: string;
+  date?: string;
   score: number;
+}
+
+/** A dictionary entry given to the model. */
+export interface GlossaryEntry {
+  id: string;
+  source: string;
+  lemma: string;
+  en?: string;
+  /** Where `en` comes from when it is not `source` (e.g. "wiktionary-egy"). */
+  en_source?: string;
+  de?: string;
+  pos?: string;
+  score: number;
+  /** "exact": `term`, a word of the input, equals one of the entry's glosses; "similar": nearest by meaning. */
+  match?: "exact" | "similar";
+  term?: string;
+  /** How often the lemma occurs in the lemmatized corpus. */
+  count?: number;
+}
+
+/** One output word with what the dictionary says it means and what backs it. */
+export interface TranslatedWord {
+  form: string;
+  attested: boolean;
+  count: number;
+  foreign?: string[];
+  lemma_id?: string;
+  lemma?: string;
+  /** Meaning of the lemma the corpus most often analyses this form as. */
+  gloss?: string;
+  /** Strongest support found: a matched dictionary entry, a retrieved example, the corpus at large, or none. */
+  evidence: "dictionary" | "example" | "corpus" | "none";
 }
 
 export interface TranslateResult {
   input: string;
   transliteration: string;
-  /** Each output word and whether that form occurs in the corpus. */
-  words: { form: string; attested: boolean; count: number }[];
-  /** Share of output words attested in the corpus: a vocabulary check, not accuracy. */
+  /**
+   * Each output word, whether that form occurs in the corpus, and any
+   * graphemes the corpus never writes (such words cannot be rendered or converted).
+   */
+  words: TranslatedWord[];
+  /** The model's first answer used graphemes outside the corpus alphabet and was corrected. */
+  corrected?: boolean;
+  /**
+   * Share of output words backed by a retrieved dictionary entry or example, times the share of
+   * input content words matched in `coverage`. Support, not accuracy: grammar is not checked.
+   */
   confidence: number;
+  /** Share of output words that occur anywhere in the corpus. */
+  attested_share?: number;
+  /** For each content word of the input, the output words the dictionary ties to it. */
+  coverage?: { term: string; matched: boolean; words?: string[] }[];
   notes?: string;
   /** German search terms used to retrieve the examples. */
   keywords: string[];
   examples: TranslationExample[];
+  /** Dictionary entries found by meaning (only with the vector index). */
+  glossary?: GlossaryEntry[];
+  /** "hybrid" (keywords + meaning) or "bm25" (keywords only). */
+  retrieval?: string;
+  retrieval_note?: string;
   model: string;
   sources: DataSource[];
 }
 
-export function translate(text: string, model?: string): Promise<TranslateResult> {
+export function translate(text: string, lang: string, model?: string): Promise<TranslateResult> {
   return request<TranslateResult>("/v1/translate", {
     method: "POST",
-    body: JSON.stringify({ text, lang: "egy", ...(model ? { model } : {}) }),
+    body: JSON.stringify({ text, lang, ...(model ? { model } : {}) }),
   });
 }

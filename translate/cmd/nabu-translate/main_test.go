@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -37,6 +38,38 @@ func TestUsage(t *testing.T) {
 				t.Errorf("code %d, stderr %q; want %d and %q", code, stderr.String(), tc.code, tc.want)
 			}
 		})
+	}
+}
+
+func TestEvalUsage(t *testing.T) {
+	for _, args := range [][]string{
+		{"--retrieval", "dense"},
+		{"--retrieval", "hybrid", "--rag", "none"},
+		{"--retrieval", "none", "--no-lemma-examples"},
+		{"--split", "train"},
+		{"--split", "../test"},
+		{"--lang", "Coptic"},
+		{"--limit", "-1"},
+	} {
+		t.Run(strings.Join(args, " "), func(t *testing.T) {
+			var stdout, stderr bytes.Buffer
+			args = append([]string{"eval", "--data", "unused"}, args...)
+			if code := run(context.Background(), args, env(nil), &stdout, &stderr); code != 2 {
+				t.Fatalf("code %d: %s", code, stderr.String())
+			}
+		})
+	}
+}
+
+func TestEvalRejectsMislabeledSplit(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "test-meta.jsonl"), []byte(`{"id":"train-1","split":"train","lang":"English","input":"bread","reference":"tꞽ"}`+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	code := run(context.Background(), []string{"eval", "--data", dir, "--retrieval", "none"}, env(nil), &stdout, &stderr)
+	if code != 1 || !strings.Contains(stderr.String(), `expected "test"`) {
+		t.Fatalf("mislabeled split accepted: code %d: %s", code, stderr.String())
 	}
 }
 

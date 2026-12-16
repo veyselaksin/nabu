@@ -16,11 +16,13 @@ __pycache__/
 /data/corpora/
 /data/raw/
 /data/processed/
+/.qdrant/
 *.conllu
 *.atf
 
 # TTS: never commit audio, model weights or training runs.
 /runs/
+/.ollama/
 /.ort/
 *.onnx
 *.onnx.data
@@ -45,3 +47,6 @@ mlruns/
 .idea/
 .vscode/
 .DS_Store
+
+# macOS AppleDouble files (exFAT drives)
+._*

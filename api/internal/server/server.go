@@ -7,12 +7,17 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"image"
+	_ "image/gif"
+	_ "image/jpeg"
+	_ "image/png"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/url"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -26,6 +31,7 @@ import (
 )
 
 const maxBodyBytes = 64 << 10
+const maxImageBytes = 10 << 20
 
 // Synthesizer turns IPA into audio. *tts.Model implements it.
 type Synthesizer interface {
@@ -59,6 +65,13 @@ type ModelLister interface {
 	Models(ctx context.Context) ([]string, error)
 }
 
+// HieroglyphReader proposes transliteration and English from unicode signs or
+// an image, using a configured multimodal model.
+type HieroglyphReader interface {
+	ReadText(context.Context, string) (*translate.HieroglyphReading, error)
+	ReadImage(context.Context, string, []byte) (*translate.HieroglyphReading, error)
+}
+
 // Options configures a Server.
 type Options struct {
 	Logger         *slog.Logger
@@ -74,9 +87,13 @@ type Options struct {
 	// TranslatorPing, if set, lets GET /v1/translator report whether the
 	// language model server is reachable.
 	TranslatorPing Pinger
+	// Reader enables POST /v1/read and POST /v1/read-image. If nil both return 503.
+	Reader HieroglyphReader
 	// TranslateTimeout bounds POST /v1/translate, which runs a language model
 	// (default 3m). RequestTimeout bounds every other route.
 	TranslateTimeout time.Duration
+	// ReadTimeout bounds multimodal reading requests (default 3m).
+	ReadTimeout time.Duration
 	// MaxTranslateRunes caps the English text accepted by /v1/translate
 	// (default 500).
 	MaxTranslateRunes int
@@ -104,6 +121,9 @@ func New(rulesets []*g2p.RuleSet, opts Options) (*Server, error) {
 	if opts.TranslateTimeout <= 0 {
 		opts.TranslateTimeout = 3 * time.Minute
 	}
+	if opts.ReadTimeout <= 0 {
+		opts.ReadTimeout = 3 * time.Minute
+	}
 	if opts.MaxTranslateRunes <= 0 {
 		opts.MaxTranslateRunes = 500
 	}
@@ -114,7 +134,7 @@ func New(rulesets []*g2p.RuleSet, opts Options) (*Server, error) {
 		}
 		s.rulesets[rs.ID] = rs
 		s.summary = append(s.summary, rulesetInfo{
-			ID: rs.ID, Language: rs.Language, Name: rs.Name, Reference: rs.Reference, Version: rs.Version,
+			ID: rs.ID, Language: rs.Language, Name: rs.Name, Reference: rs.Reference, Version: rs.Version, Available: rs.Available(),
 		})
 	}
 	sort.Slice(s.summary, func(i, j int) bool { return s.summary[i].ID < s.summary[j].ID })
@@ -138,11 +158,14 @@ func (s *Server) Handler() http.Handler {
 			r.Post("/speak", s.speak)
 			r.Get("/voices", s.voices)
 			r.Get("/translator", s.translator)
+			r.Get("/reader", s.readerStatus)
 		})
 	})
 	// Translation runs a language model, which on CPU takes far longer than
 	// anything else, so it has its own timeout.
 	r.With(middleware.Timeout(s.opts.TranslateTimeout)).Post("/v1/translate", s.translate)
+	r.With(middleware.Timeout(s.opts.ReadTimeout)).Post("/v1/read", s.readHieroglyphs)
+	r.With(middleware.Timeout(s.opts.ReadTimeout)).Post("/v1/read-image", s.readHieroglyphImage)
 	r.NotFound(func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusNotFound, "not_found", "no such endpoint", nil)
 	})
@@ -153,6 +176,7 @@ func (s *Server) Handler() http.Handler {
 }
 
 type rulesetInfo struct {
+	Available bool   `json:"available"`
 	ID        string `json:"id"`
 	Language  string `json:"language"`
 	Name      string `json:"name"`
@@ -184,11 +208,33 @@ func (s *Server) g2p(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &req) {
 		return
 	}
-	rs, ipa, ok := s.toIPA(w, r, req.Text, req.Ruleset)
-	if !ok {
+	if !s.checkLength(w, req.Text) {
 		return
 	}
-	writeJSON(w, http.StatusOK, g2pResponse{IPA: ipa, Ruleset: rs.ID, Reference: rs.Reference})
+	if req.Ruleset == "" {
+		writeError(w, 400, "invalid_request", "ruleset is required", nil)
+		return
+	}
+	rs, found := s.rulesets[req.Ruleset]
+	if !found {
+		writeError(w, 400, "unknown_ruleset", "Choose egy-egyptological or egy-historical; egy-allen was an unsourced placeholder", nil)
+		return
+	}
+	if !rs.Available() {
+		writeError(w, 503, "pronunciation_unavailable", "Set NABU_PRONUNCIATION_LEXICON to a rebuilt corpus lexicon.jsonl", nil)
+		return
+	}
+	result, err := rs.Convert(req.Text)
+	if err != nil {
+		var unknown *g2p.UnknownGraphemeError
+		if errors.As(err, &unknown) {
+			writeError(w, 422, "unknown_grapheme", err.Error(), map[string]any{"grapheme": unknown.Grapheme, "offset": unknown.Offset})
+		} else {
+			writeError(w, 422, "invalid_pronunciation", err.Error(), nil)
+		}
+		return
+	}
+	writeJSON(w, 200, result)
 }
 
 // toIPA validates the ruleset and text and runs G2P, writing an error
@@ -208,7 +254,19 @@ func (s *Server) toIPA(w http.ResponseWriter, r *http.Request, text, ruleset str
 		return nil, "", false
 	}
 
-	ipa, err := rs.ToIPA(text)
+	if !rs.Available() {
+		writeError(w, 503, "pronunciation_unavailable", "Set NABU_PRONUNCIATION_LEXICON to a rebuilt corpus lexicon.jsonl", nil)
+		return nil, "", false
+	}
+	result, conversionErr := rs.Convert(text)
+	if conversionErr == nil && !result.Complete {
+		writeError(w, 422, "incomplete_pronunciation", "Cannot speak unresolved or ambiguous words", map[string]any{"pronunciation": result})
+		return nil, "", false
+	}
+	ipa, err := "", conversionErr
+	if result != nil {
+		ipa = result.IPA
+	}
 	var unknown *g2p.UnknownGraphemeError
 	var badUTF8 *g2p.InvalidUTF8Error
 	switch {
@@ -222,8 +280,7 @@ func (s *Server) toIPA(w http.ResponseWriter, r *http.Request, text, ruleset str
 		writeError(w, http.StatusBadRequest, "invalid_utf8", "text is not valid UTF-8", nil)
 		return nil, "", false
 	case err != nil:
-		s.log.ErrorContext(r.Context(), "g2p failed", "err", err, "ruleset", rs.ID)
-		writeError(w, http.StatusInternalServerError, "internal", "internal error", nil)
+		writeError(w, http.StatusUnprocessableEntity, "invalid_pronunciation", err.Error(), nil)
 		return nil, "", false
 	}
 	return rs, ipa, true
@@ -309,7 +366,7 @@ var exposedHeaders = headerIPA + ", " + headerRuleset + ", " + headerRulesetVers
 	headerReference + ", " + headerModel + ", " + headerSpeaker + ", " + headerHieroglyphs
 
 const ttsUnavailable = "speech synthesis is not configured on this server: set NABU_TTS_MODEL " +
-	"to a model exported with nabu-tts-export (see tts/train/README.md)"
+	"to an exported ONNX model or pretrained model.json (see tts/train/README.md)"
 
 func (s *Server) speak(w http.ResponseWriter, r *http.Request) {
 	if s.opts.Synthesizer == nil {
@@ -471,12 +528,126 @@ func (s *Server) translate(w http.ResponseWriter, r *http.Request) {
 }
 
 type translatorResponse struct {
-	Available bool     `json:"available"`
-	Message   string   `json:"message,omitempty"`
-	Model     string   `json:"model,omitempty"`
+	Available bool   `json:"available"`
+	Message   string `json:"message,omitempty"`
+	Model     string `json:"model,omitempty"`
 	// Models are the model names the server advertises for per-request
 	// selection (omitted when they cannot be listed).
 	Models []string `json:"models,omitempty"`
+}
+
+const readerUnavailable = "hieroglyph reading is not configured: set NABU_VISION_URL and NABU_VISION_MODEL to an OpenAI-compatible vision model"
+
+type readerResponse struct {
+	Available bool   `json:"available"`
+	Message   string `json:"message,omitempty"`
+	Model     string `json:"model,omitempty"`
+}
+
+func (s *Server) readerStatus(w http.ResponseWriter, _ *http.Request) {
+	if s.opts.Reader == nil {
+		writeJSON(w, http.StatusOK, readerResponse{Message: readerUnavailable})
+		return
+	}
+	model := "configured vision model"
+	if named, ok := s.opts.Reader.(interface{ ModelName() string }); ok && named.ModelName() != "" {
+		model = named.ModelName()
+	}
+	writeJSON(w, http.StatusOK, readerResponse{Available: true, Model: model})
+}
+
+type hieroglyphRequest struct {
+	Text string `json:"text"`
+}
+
+func (s *Server) readHieroglyphs(w http.ResponseWriter, r *http.Request) {
+	if s.opts.Reader == nil {
+		writeError(w, http.StatusServiceUnavailable, "reader_unavailable", readerUnavailable, nil)
+		return
+	}
+	var req hieroglyphRequest
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	if !s.checkLength(w, req.Text) {
+		return
+	}
+	if strings.TrimSpace(req.Text) == "" {
+		writeError(w, http.StatusBadRequest, "invalid_request", "hieroglyphic text is required", nil)
+		return
+	}
+	result, err := s.opts.Reader.ReadText(r.Context(), req.Text)
+	s.writeReaderResult(w, r, result, err)
+}
+
+func (s *Server) readHieroglyphImage(w http.ResponseWriter, r *http.Request) {
+	if s.opts.Reader == nil {
+		writeError(w, http.StatusServiceUnavailable, "reader_unavailable", readerUnavailable, nil)
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, maxImageBytes+(1<<20))
+	if err := r.ParseMultipartForm(1 << 20); err != nil {
+		var tooBig *http.MaxBytesError
+		if errors.As(err, &tooBig) {
+			writeError(w, http.StatusRequestEntityTooLarge, "image_too_large", "image upload exceeds 10 MiB", nil)
+		} else {
+			writeError(w, http.StatusBadRequest, "invalid_image_upload", "send one image in the 'image' field", nil)
+		}
+		return
+	}
+	if r.MultipartForm != nil {
+		defer r.MultipartForm.RemoveAll()
+	}
+	file, _, err := r.FormFile("image")
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_image_upload", "send one image in the 'image' field", nil)
+		return
+	}
+	defer file.Close()
+	data, err := io.ReadAll(io.LimitReader(file, maxImageBytes+1))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_image_upload", "could not read uploaded image", nil)
+		return
+	}
+	if len(data) == 0 {
+		writeError(w, http.StatusBadRequest, "invalid_image", "image is empty", nil)
+		return
+	}
+	if len(data) > maxImageBytes {
+		writeError(w, http.StatusRequestEntityTooLarge, "image_too_large", "image upload exceeds 10 MiB", nil)
+		return
+	}
+	config, format, err := image.DecodeConfig(bytes.NewReader(data))
+	if err != nil || config.Width <= 0 || config.Height <= 0 || int64(config.Width)*int64(config.Height) > 40_000_000 {
+		writeError(w, http.StatusUnsupportedMediaType, "invalid_image", "use a readable JPEG, PNG, or GIF image under 40 megapixels", nil)
+		return
+	}
+	mediaType := map[string]string{"jpeg": "image/jpeg", "png": "image/png", "gif": "image/gif"}[format]
+	if mediaType == "" {
+		writeError(w, http.StatusUnsupportedMediaType, "invalid_image", "use a JPEG, PNG, or GIF image", nil)
+		return
+	}
+	result, err := s.opts.Reader.ReadImage(r.Context(), mediaType, data)
+	s.writeReaderResult(w, r, result, err)
+}
+
+func (s *Server) writeReaderResult(w http.ResponseWriter, r *http.Request, result *translate.HieroglyphReading, err error) {
+	switch {
+	case err == nil:
+		writeJSON(w, http.StatusOK, result)
+	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded), r.Context().Err() != nil:
+		writeError(w, http.StatusGatewayTimeout, "timeout", "the vision model took too long (NABU_READ_TIMEOUT)", nil)
+	case strings.Contains(err.Error(), "required"):
+		writeError(w, http.StatusBadRequest, "invalid_request", err.Error(), nil)
+	default:
+		var llmErr *translate.LLMError
+		if errors.As(err, &llmErr) {
+			writeError(w, http.StatusBadGateway, "vision_unavailable", llmErr.Error(), nil)
+			return
+		}
+		s.log.WarnContext(r.Context(), "hieroglyph reader returned an invalid result", "err", err)
+		writeError(w, http.StatusBadGateway, "bad_vision_output", "the vision model returned an unreadable result; try a clearer image", nil)
+	}
 }
 
 // translator reports whether POST /v1/translate can work right now: it is
@@ -512,12 +683,13 @@ type voicesResponse struct {
 }
 
 type voiceModel struct {
-	Name       string   `json:"name"`
-	SampleRate int      `json:"sample_rate"`
-	Languages  []string `json:"languages"`
-	Speakers   []string `json:"speakers"`
-	MinSpeed   float64  `json:"min_speed"`
-	MaxSpeed   float64  `json:"max_speed"`
+	Name        string   `json:"name"`
+	Description string   `json:"description,omitempty"`
+	SampleRate  int      `json:"sample_rate"`
+	Languages   []string `json:"languages"`
+	Speakers    []string `json:"speakers"`
+	MinSpeed    float64  `json:"min_speed"`
+	MaxSpeed    float64  `json:"max_speed"`
 }
 
 // voices reports whether /v1/speak is available and which speakers it has.
@@ -529,7 +701,7 @@ func (s *Server) voices(w http.ResponseWriter, _ *http.Request) {
 	}
 	info := s.opts.Synthesizer.Info()
 	writeJSON(w, http.StatusOK, voicesResponse{Available: true, Model: &voiceModel{
-		Name: info.Name, SampleRate: info.SampleRate, Languages: info.Languages, Speakers: info.Speakers,
+		Name: info.Name, Description: info.Description, SampleRate: info.SampleRate, Languages: info.Languages, Speakers: info.Speakers,
 		MinSpeed: tts.MinSpeed, MaxSpeed: tts.MaxSpeed,
 	}})
 }

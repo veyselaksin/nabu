@@ -18,8 +18,8 @@ reconstruction, and synthesizes speech. Every stage can be used on its own.
 > [!IMPORTANT]
 > **Nobody knows exactly how these languages sounded.** There are no recordings of
 > Middle Egyptian, Sumerian or Hittite. Everything Nabu speaks is based on a
-> **published scholarly reconstruction**, and every output is labeled with the
-> reconstruction it follows (for example `egy-allen`). Other scholars reconstruct
+> **named pronunciation convention or sourced word reconstruction**, and every output is labeled with the
+> reconstruction it follows (for example `egy-egyptological`). Other scholars reconstruct
 > these languages differently.
 >
 > Translations of modern concepts (computers, airplanes, democracy) are
@@ -65,9 +65,19 @@ English text
    a corpus lexicon (TLA). Words the lexicon doesn't have are spelled sign by
    sign from the Unicode sign list and labeled as unattested. Scribes didn't
    write that way.
-3. **Pronunciation**: a rule-based grapheme-to-phoneme engine converts the
-   transliteration to IPA according to a named reconstruction.
+3. **Pronunciation**: a sourced Egyptological reading convention supplies IPA;
+   a separate historical mode returns documented Middle Egyptian word readings
+   where available. See [pronunciation and coverage](docs/pronunciation.md).
 4. **Speech**: a VITS model that takes IPA as input synthesizes a `.wav` file.
+
+Hieroglyph reading is an experimental path: `./start.sh` starts local Ollama
+with `qwen2.5vl:3b` by default (about 3.2 GB, downloaded on first run). You can
+override `NABU_VISION_URL` and `NABU_VISION_MODEL` for another OpenAI-compatible
+multimodal model. The reader proposes an Egyptological transliteration and
+English translation from a JPEG/PNG/GIF image or copied Unicode hieroglyphs. It reports notes
+for uncertain signs. Its output is unchecked machine interpretation; it does
+not identify a proven reading or replace expert review. Image bytes go only to
+the configured vision endpoint.
 
 Each stage is independent. For example, you can feed a real transliteration from a
 published text straight into G2P and TTS, skipping translation entirely.
@@ -76,7 +86,7 @@ published text straight into G2P and TTS, skipping translation entirely.
 
 | Language       | Code  | Script                | Reconstruction | Status         |
 | -------------- | ----- | --------------------- | -------------- | -------------- |
-| Middle Egyptian | `egy` | Egyptian hieroglyphs | `egy-allen`    | 🚧 In progress |
+| Middle Egyptian | `egy` | Egyptian hieroglyphs | `egy-egyptological`    | 🚧 In progress |
 | Sumerian       | `sux` | Cuneiform             | TBD            | 📋 Planned     |
 | Hittite        | `hit` | Cuneiform             | TBD            | 📋 Planned     |
 
@@ -92,7 +102,7 @@ There are **no non-commercial (NC) models or weights** anywhere in the project.
 | Embeddings          | Qwen3-Embedding                                 | Apache-2.0     |
 | LLM inference       | Ollama or llama.cpp (any OpenAI-compatible server) | MIT         |
 | TTS inference       | ONNX Runtime via onnxruntime_go                 | MIT            |
-| Vector store        | PostgreSQL + pgvector                           | PostgreSQL     |
+| Vector store        | Qdrant collection with payload-backed corpus documents | Apache-2.0 |
 | HTTP router         | chi                                             | MIT            |
 | Training            | PyTorch, PEFT, TRL                              | BSD-3, Apache-2.0, Apache-2.0 |
 | TTS model code      | VITS, adapted from jaywalnut310/vits            | MIT            |
@@ -142,8 +152,8 @@ nabu/
 > Nabu is in early development. Interfaces, rule files and output formats will
 > change without notice. G2P and hieroglyph rendering work. Translation runs
 > with a general-purpose local model and is unchecked machine output. The speech
-> pipeline runs end to end, but no real voice has been trained yet (only a
-> synthetic smoke-test model).
+> pipeline supports a pretrained Arabic donor voice. Egyptian pronunciation
+> with that voice is experimental and has not been validated by an Egyptologist.
 
 Requires Go.
 
@@ -151,18 +161,30 @@ Requires Go.
 git clone https://github.com/<your-username>/nabu
 cd nabu
 
-# Transliteration → IPA, using the egy-allen reconstruction
-go run ./g2p/cmd/nabu-g2p --rules g2p/rules/egy-allen.yaml "ꜥnḫ"
+# Transliteration → IPA, using the conventional Egyptological reading
+go run ./g2p/cmd/nabu-g2p --rules g2p/rules/egy-egyptological.yaml "ꜥnḫ"
 
 # Transliteration → hieroglyphs (sign by sign; * marks unattested spellings)
 go run ./script/cmd/nabu-script "ꜥnḫ"
 
 # Attested spellings: download TLA (CC BY-SA 4.0) and build a local lexicon
 make lexicon
-go run ./script/cmd/nabu-script --lexicon data/corpora/tla/lexicon-egy.tsv "ꜥnḫ"
+go run ./script/cmd/nabu-script --lexicon "$(make -s paths | sed -n 's/^NABU_DATA_DIR=//p')/tla/lexicon-egy.tsv" "ꜥnḫ"
 ```
 
-English → transliteration (needs [Ollama](https://ollama.com), MIT, and the TLA corpus):
+The whole stack (Ollama, API, web demo) with one command. It downloads what is
+missing first (TLA corpus, ONNX Runtime, the ~2.5 GB language model, and the
+~3.2 GB vision model), prefixes
+each service's output like `docker compose`, and Ctrl-C stops everything.
+Needs Go, Node.js and [Ollama](https://ollama.com); set `MODELS_ROOT` in `.env`
+to keep the heavy files on another drive (see [.env.example](.env.example)):
+
+```sh
+./start.sh                  # → http://localhost:5173
+./start.sh --no-llm         # skip text translation; keep the local image reader
+```
+
+Or step by step. English → transliteration (needs [Ollama](https://ollama.com), MIT, and the TLA corpus):
 
 ```sh
 make run-llm                # in another terminal: ollama serve
@@ -171,16 +193,35 @@ make run-api                # translation is enabled when the corpus exists
 curl -X POST localhost:8080/v1/translate -d '{"text":"may the king live"}'
 ```
 
-Speech pipeline smoke test (also needs [uv](https://docs.astral.sh/uv/) and a C
-compiler for cgo; trains a throwaway model on synthetic tones in a few minutes on CPU):
+Semantic retrieval uses Qdrant for embeddings and document payloads. Start it
+with `docker compose up qdrant`, then build or refresh the collection with:
 
 ```sh
-make py-train tts-smoke ort
-NABU_TTS_MODEL=runs/smoke/model.onnx make run-api
-curl -X POST localhost:8080/v1/speak -d '{"text":"ꜥnḫ","ruleset":"egy-allen"}' -o out.wav
+make rag-index
 ```
 
-See [tts/train/README.md](tts/train/README.md) for real training data and GPU training.
+The collection defaults to `nabu_egy` at `http://127.0.0.1:6333`; configure
+`NABU_VECTOR_URL`, `NABU_VECTOR_COLLECTION`, and `NABU_VECTOR_API_KEY` for a
+remote deployment. `NABU_RAG_INDEX` contains only the build manifest used to
+validate the embedding model and dimensions.
+
+Speech (also needs [uv](https://docs.astral.sh/uv/) and a C compiler for cgo):
+
+```sh
+export MODELS_ROOT='/Volumes/1TB SSD/OpenSourceModels' # your mounted model drive
+make py-train tts-pretrained ort
+make run-api                # automatically selects the installed Nabra voice
+curl -X POST localhost:8080/v1/speak -d '{"text":"ꜥnḫ","ruleset":"egy-egyptological"}' -o out.wav
+```
+
+The pinned Apache-2.0 Nabra model is about 326 MB; weights and voice data stay
+on the model drive. Runtime inference is local Go/ONNX with direct IPA input.
+`make tts-smoke` still builds a synthetic-tone pipeline test, not a speech voice.
+An explicit `NABU_TTS_MODEL` or `make run-api MODEL=...` overrides voice selection.
+
+See [tts/train/README.md](tts/train/README.md) for real training data and GPU training,
+and [CONTRIBUTING.md](CONTRIBUTING.md#3-no-corpus-data-audio-or-model-weights-in-git) for
+where datasets, checkpoints and training runs are stored.
 
 ## How we validate
 

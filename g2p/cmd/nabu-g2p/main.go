@@ -1,8 +1,8 @@
 // Command nabu-g2p converts transliterated text to IPA using a Nabu rule file.
 //
-//	nabu-g2p --rules rules/egy-allen.yaml "ꜥnḫ"
-//	nabu-g2p --rules rules/egy-allen.yaml --json "ꜥnḫ" "ḥtp"
-//	printf 'ꜥnḫ\nḥtp\n' | nabu-g2p --rules rules/egy-allen.yaml
+//	nabu-g2p --rules rules/egy-egyptological.yaml "ꜥnḫ"
+//	nabu-g2p --rules rules/egy-egyptological.yaml --json "ꜥnḫ" "ḥtp"
+//	printf 'ꜥnḫ\nḥtp\n' | nabu-g2p --rules rules/egy-egyptological.yaml
 //
 // Each positional argument (or, with none, each line of stdin) is converted
 // separately and printed on its own line. With --json, each result is one JSON
@@ -19,6 +19,7 @@ import (
 	"os"
 
 	"github.com/veyselaksin/nabu/g2p"
+	"github.com/veyselaksin/nabu/g2p/rules"
 )
 
 type result struct {
@@ -35,7 +36,10 @@ func main() {
 func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("nabu-g2p", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	rulesPath := fs.String("rules", "", "path to a rule file, e.g. rules/egy-allen.yaml (required)")
+	rulesPath := fs.String("rules", "", "path to a rule file, e.g. rules/egy-egyptological.yaml (optional)")
+	coverage := fs.Bool("coverage", false, "report coverage over --lexicon, not linguistic accuracy")
+	mode := fs.String("mode", "egy-egyptological", "egy-egyptological or egy-historical")
+	lexicon := fs.String("lexicon", "", "merged corpus lexicon.jsonl for historical mode")
 	asJSON := fs.Bool("json", false, "print {input, ipa, ruleset, reference} as JSON, one object per line")
 	fs.Usage = func() {
 		fmt.Fprintln(stderr, "usage: nabu-g2p --rules FILE [--json] [TEXT ...]")
@@ -48,18 +52,36 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		}
 		return 2
 	}
-	if *rulesPath == "" {
-		fmt.Fprintln(stderr, "nabu-g2p: --rules is required")
-		fs.Usage()
-		return 2
+	var rs *g2p.RuleSet
+	var err error
+	if *rulesPath != "" {
+		rs, err = g2p.Load(*rulesPath)
+	} else if *mode == g2p.HistoricalID {
+		rs, err = g2p.Historical(*lexicon)
+	} else if *mode == "egy-egyptological" {
+		var b []byte
+		b, err = rules.FS.ReadFile("egy-egyptological.yaml")
+		if err == nil {
+			rs, err = g2p.Parse(b, "embedded")
+		}
+	} else {
+		err = fmt.Errorf("unknown mode %q; use egy-egyptological or egy-historical", *mode)
 	}
 
-	rs, err := g2p.Load(*rulesPath)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return 2
 	}
 
+	if *coverage {
+		counts, err := rs.Coverage(*lexicon)
+		if err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+		_ = json.NewEncoder(stdout).Encode(counts)
+		return 0
+	}
 	inputs := fs.Args()
 	if len(inputs) == 0 {
 		sc := bufio.NewScanner(stdin)
@@ -80,16 +102,25 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 
 	status := 0
 	for _, in := range inputs {
-		ipa, err := rs.ToIPA(in)
+		pronunciation, err := rs.Convert(in)
 		if err != nil {
 			fmt.Fprintln(stderr, err)
 			status = 1
 			continue
 		}
 		if *asJSON {
-			_ = enc.Encode(result{Input: in, IPA: ipa, Ruleset: rs.ID, Reference: rs.Reference})
+			if *rulesPath != "" && rs.ID != "egy-egyptological" {
+				_ = enc.Encode(result{Input: in, IPA: pronunciation.IPA, Ruleset: rs.ID, Reference: rs.Reference})
+			} else {
+				_ = enc.Encode(pronunciation)
+			}
 		} else {
-			fmt.Fprintln(out, ipa)
+			if !pronunciation.Complete {
+				fmt.Fprintln(stderr, "unresolved or ambiguous pronunciation; use --json for word evidence")
+				status = 1
+				continue
+			}
+			fmt.Fprintln(out, pronunciation.IPA)
 		}
 	}
 	return status
