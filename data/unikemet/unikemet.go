@@ -25,6 +25,7 @@ type Record struct {
 	FVal     string // kEH_FVal, trimmed and NFC-normalized
 	JSesh    string // kEH_JSesh (Gardiner-style code)
 	Category string // kEH_Cat
+	Desc     string // kEH_Desc: what the sign depicts
 }
 
 // Parse reads Unikemet.txt: tab-separated "U+XXXXX<TAB>kEH_Prop<TAB>value"
@@ -71,6 +72,8 @@ func Parse(r io.Reader) (records map[rune]*Record, version string, err error) {
 			rec.JSesh = value
 		case "kEH_Cat":
 			rec.Category = value
+		case "kEH_Desc":
+			rec.Desc = value
 		}
 	}
 	if err := sc.Err(); err != nil {

@@ -113,6 +113,27 @@ func New(llm Chatter, index *Index, opts Options) *Translator {
 	return t
 }
 
+// LemmaGloss returns the dictionary lemma and meaning (English, else German)
+// of a corpus lemma: by ID ("aed:38530"), else by its citation form
+// ("rḏi̯"), since the corpus uses lemma IDs the dictionary lacks. It needs
+// the vector index, which holds the dictionary; it implements Glosser.
+func (t *Translator) LemmaGloss(id, citation string) (lemma, gloss string, ok bool) {
+	if t == nil {
+		return "", "", false
+	}
+	e, ok := t.gloss.Entry(id)
+	if !ok && citation != "" {
+		e, ok = t.gloss.ByLemma(citation)
+	}
+	if !ok {
+		return "", "", false
+	}
+	if gloss = e.English; gloss == "" {
+		gloss = e.German
+	}
+	return e.Translit, gloss, true
+}
+
 // Index returns the retrieval index.
 func (t *Translator) Index() *Index { return t.index }
 
