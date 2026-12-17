@@ -143,6 +143,13 @@ func LoadQdrant(ctx context.Context, dir string, opts QdrantOptions) (*QdrantInd
 	if err != nil {
 		return nil, err
 	}
+	// An empty or partial collection (e.g. Qdrant restarted on fresh storage)
+	// would otherwise load fine and make every search fail, silently
+	// degrading translation to keyword retrieval with no dictionary.
+	if len(q.docs) == 0 || (manifest.Docs > 0 && len(q.docs) < manifest.Docs) {
+		return nil, fmt.Errorf("qdrant collection %q holds %d documents but %s/manifest.json lists %d; "+
+			"its storage was probably replaced: rebuild it with make rag-index", q.collection, len(q.docs), dir, manifest.Docs)
+	}
 	q.manifest.Docs = len(q.docs)
 	return q, nil
 }
