@@ -39,8 +39,22 @@ func TestModelIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(fast.Samples) >= len(a.Samples) {
+	// VITS rounds token durations up to whole frames. A smoke model can
+	// already predict one frame per token at speed 1, so speed 2 may tie.
+	if len(fast.Samples) > len(a.Samples) {
 		t.Errorf("speed 2 gave %d samples, speed 1 gave %d", len(fast.Samples), len(a.Samples))
+	}
+	slow, err := m.Synthesize(ctx, "ʕnχ ħtp", Params{Speed: MinSpeed})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Still require an actual duration change across the speed range, so
+	// an export that ignores length_scale cannot pass.
+	t.Logf("samples at speeds %g/1/2: %d/%d/%d", MinSpeed,
+		len(slow.Samples), len(a.Samples), len(fast.Samples))
+	if len(slow.Samples) < len(a.Samples) || len(slow.Samples) <= len(fast.Samples) {
+		t.Errorf("speed %g gave %d samples, speed 1 gave %d, speed 2 gave %d",
+			MinSpeed, len(slow.Samples), len(a.Samples), len(fast.Samples))
 	}
 
 	if _, err := m.Synthesize(ctx, "ʕnA", Params{}); !errors.Is(err, ErrUnknownSymbol) {

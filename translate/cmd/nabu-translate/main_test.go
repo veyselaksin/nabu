@@ -112,7 +112,9 @@ func TestTranslateWithFakeModel(t *testing.T) {
 	if stdout.String() != "nsw.t zzzq\n" {
 		t.Errorf("stdout = %q", stdout.String())
 	}
-	for _, want := range []string{"confidence 0.50", "not attested: zzzq", "model notes: n", "CC BY-SA 4.0"} {
+	// Corpus occurrence alone is not translation support: nsw.t is attested,
+	// but neither output word is supported by the retrieved examples.
+	for _, want := range []string{"confidence 0.00", "1 of 2 words occur in the corpus", "not attested: zzzq", "model notes: n", "CC BY-SA 4.0"} {
 		if !strings.Contains(stderr.String(), want) {
 			t.Errorf("stderr lacks %q:\n%s", want, stderr.String())
 		}
