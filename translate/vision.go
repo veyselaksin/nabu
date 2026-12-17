@@ -112,21 +112,25 @@ func (c *HieroglyphReader) ReadImage(ctx context.Context, mediaType string, imag
 		return nil, fmt.Errorf("vision model returned an unreadable result: %w", err)
 	}
 	var glyphs []rune
-	described := map[rune]string{}
+	described, doubtful := map[rune]string{}, map[rune]bool{}
 	var warnings, unknown []string
 	for _, raw := range seen.Signs {
 		s, ok := parseSeenSign(raw)
 		if !ok {
 			continue
 		}
-		r, note, ok := c.Glyphs.ResolveSign(s.Code, s.Description)
+		r, note, doubt, ok := c.Glyphs.ResolveSign(s.Code, s.Description)
 		if !ok {
 			if strings.ContainsAny(s.Code, "0123456789") || s.Description != "" {
 				unknown = append(unknown, strings.TrimSpace(s.Code+" "+s.Description))
 			}
 			continue
 		}
-		if note != "" {
+		switch {
+		case doubt:
+			warnings = append(warnings, "Sign "+string(r)+" is uncertain and was not read: "+note+".")
+			doubtful[r] = true
+		case note != "":
 			warnings = append(warnings, "Sign "+string(r)+": "+note+".")
 		}
 		glyphs = append(glyphs, r)
@@ -144,6 +148,7 @@ func (c *HieroglyphReader) ReadImage(ctx context.Context, mediaType string, imag
 	if err != nil {
 		return nil, err
 	}
+	a.MarkDoubtful(doubtful)
 	for i := range a.Words {
 		for j := range a.Words[i].Signs {
 			r := []rune(a.Words[i].Signs[j].Glyph)[0]
@@ -192,7 +197,9 @@ func (c *HieroglyphReader) fromAnalysis(ctx context.Context, a *GlyphAnalysis, h
 	for _, w := range a.Words {
 		switch w.Method {
 		case GlyphUnread:
-			unread = append(unread, w.Hieroglyphs)
+			if len(w.Signs) == 0 || !w.Signs[0].Doubtful {
+				unread = append(unread, w.Hieroglyphs)
+			}
 		case GlyphSignValue:
 			signOnly = append(signOnly, w.Form)
 		}

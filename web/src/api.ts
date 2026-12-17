@@ -65,6 +65,8 @@ export interface GlyphSign {
   value?: string;
   /** How the vision model described the sign (image readings). */
   seen?: string;
+  /** The model's code and description disagree: the sign is not read. */
+  doubtful?: boolean;
 }
 
 export interface GlyphWord {

@@ -496,7 +496,7 @@ function ReadingWords({ words, image }: { words: GlyphWord[]; image: boolean }) 
         <li key={i} className={`reading-word reading-word-${w.method}`}>
           <span className="glyphs reading-word-glyphs" lang="egy-Egyp">{w.hieroglyphs}</span>
           <div className="reading-word-body">
-            <div><span className="translit" lang="egy-Latn">{w.form || "?"}</span> <span className="reading-word-method">{METHOD_LABEL[w.method]}{w.method === "corpus" && w.total ? ` · ${w.count} of ${w.total} occurrences` : ""}</span></div>
+            <div><span className="translit" lang="egy-Latn">{w.form || "?"}</span> <span className="reading-word-method">{w.signs.length > 0 && w.signs.every((s) => s.doubtful) ? "uncertain sign · not read" : METHOD_LABEL[w.method]}{w.method === "corpus" && w.total ? ` · ${w.count} of ${w.total} occurrences` : ""}</span></div>
             {w.gloss && <div className="reading-word-gloss" title={w.gloss}>{shortGloss(w.gloss)}</div>}
             {w.alternatives && w.alternatives.length > 0 && <div className="reference">Also read: {w.alternatives.map((a) => `${a.form} (${a.count})`).join(", ")}</div>}
             <div className="reference">{w.signs.map((s) => [s.code, s.description].filter(Boolean).join(" ") + (image && s.seen ? ` (model saw: “${s.seen}”)` : "")).join(" · ")}</div>

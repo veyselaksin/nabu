@@ -49,6 +49,9 @@ type GlyphSign struct {
 	// Seen is, for image readings, how the vision model described the sign
 	// it reported under Code.
 	Seen string `json:"seen,omitempty"`
+	// Doubtful marks an image sign whose reported code and description
+	// disagree: it is not read.
+	Doubtful bool `json:"doubtful,omitempty"`
 }
 
 // GlyphAlternative is another reading the corpus attests for a spelling.
@@ -226,6 +229,31 @@ func (g *GlyphReader) Read(text string) (*GlyphAnalysis, error) {
 	if len(a.Words) == 0 {
 		return nil, ErrNoHieroglyphs
 	}
+	a.finish()
+	return a, nil
+}
+
+// MarkDoubtful flags the signs in doubtful; a word made only of such signs
+// is not read (shown as "?"), whatever the corpus or sign data say.
+func (a *GlyphAnalysis) MarkDoubtful(doubtful map[rune]bool) {
+	for i := range a.Words {
+		w := &a.Words[i]
+		all := len(w.Signs) > 0
+		for j := range w.Signs {
+			r := []rune(w.Signs[j].Glyph)[0]
+			w.Signs[j].Doubtful = doubtful[r]
+			all = all && doubtful[r]
+		}
+		if all {
+			*w = GlyphWord{Hieroglyphs: w.Hieroglyphs, Method: GlyphUnread, Signs: w.Signs}
+		}
+	}
+	a.finish()
+}
+
+// finish derives Transliteration and Read from the words.
+func (a *GlyphAnalysis) finish() {
+	a.Read = 0
 	var forms []string
 	for _, w := range a.Words {
 		switch w.Method {
@@ -237,7 +265,6 @@ func (g *GlyphReader) Read(text string) (*GlyphAnalysis, error) {
 		}
 	}
 	a.Transliteration = strings.Join(forms, " ")
-	return a, nil
 }
 
 func (g *GlyphReader) segment(signs []rune) []GlyphWord {
@@ -447,12 +474,14 @@ const (
 // description, into a hieroglyph. Small models name signs better than they
 // recall sign-list codes, so with Unikemet descriptions loaded the code is
 // kept only when the description does not clearly point to another sign.
-// note explains any correction or doubt ("" when code and description agree).
-func (g *GlyphReader) ResolveSign(code, description string) (r rune, note string, ok bool) {
+// note explains any correction or doubt ("" when code and description
+// agree); doubtful is set when they contradict each other and neither
+// identifies the sign.
+func (g *GlyphReader) ResolveSign(code, description string) (r rune, note string, doubtful, ok bool) {
 	byCode, codeOK := g.SignByCode(code)
 	query := descTokens(description)
 	if len(g.descWords) == 0 || len(query) == 0 {
-		return byCode, "", codeOK
+		return byCode, "", false, codeOK
 	}
 	var best rune
 	bestScore, second := 0.0, 0.0
@@ -473,20 +502,21 @@ func (g *GlyphReader) ResolveSign(code, description string) (r rune, note string
 		codeScore = g.descScore(byCode, query)
 	}
 	label := strings.TrimSpace(code)
+	strong := bestScore >= minDescScore && bestScore >= descMargin*second
 	switch {
-	case codeOK && (bestScore < minDescScore || bestScore < descMargin*second || codeScore >= bestScore/2):
-		if codeScore == 0 {
-			return byCode, fmt.Sprintf("described as %q, which does not match %s (%s)", description, label, g.Sign(byCode).Description), true
+	case codeOK && (!strong || codeScore >= bestScore/2):
+		// Only a sign whose own description is known can contradict the
+		// model's description.
+		if codeScore == 0 && len(g.descWords[byCode]) > 0 {
+			return byCode, fmt.Sprintf("described as %q, which does not match %s (%s)", description, label, g.Sign(byCode).Description), true, true
 		}
-		return byCode, "", true
-	case bestScore >= minDescScore && bestScore >= descMargin*second:
+		return byCode, "", false, true
+	case strong:
 		s := g.Sign(best)
 		if label == "" {
-			return best, fmt.Sprintf("identified as %s (%s) from the description %q", s.Code, s.Description, description), true
+			return best, fmt.Sprintf("identified as %s (%s) from the description %q", s.Code, s.Description, description), false, true
 		}
-		return best, fmt.Sprintf("reported as %s but described as %q; read as %s (%s), which matches the description", label, description, s.Code, s.Description), true
-	case codeOK:
-		return byCode, fmt.Sprintf("described as %q, which does not match %s (%s)", description, label, g.Sign(byCode).Description), true
+		return best, fmt.Sprintf("reported as %s but described as %q; read as %s (%s), which matches the description", label, description, s.Code, s.Description), false, true
 	}
-	return 0, "", false
+	return 0, "", false, false
 }

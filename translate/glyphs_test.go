@@ -209,12 +209,33 @@ func TestResolveSign(t *testing.T) {
 		{"M44", "a thorn", thrn, false},
 		{"M44", "something vague", thrn, true}, // kept, but flagged
 	} {
-		r, note, ok := g.ResolveSign(tc.code, tc.desc)
+		r, note, _, ok := g.ResolveSign(tc.code, tc.desc)
 		if !ok || string(r) != tc.want || (note != "") != tc.noted {
 			t.Errorf("ResolveSign(%q, %q) = %q, %q, %v; want %q (noted %v)", tc.code, tc.desc, string(r), note, ok, tc.want, tc.noted)
 		}
 	}
-	if _, _, ok := g.ResolveSign("Q99Z", "a bird standing"); ok {
+	if _, _, doubt, _ := g.ResolveSign("M44", "something vague"); !doubt {
+		t.Error("a contradicting description did not make the sign doubtful")
+	}
+	if _, _, doubt, _ := g.ResolveSign("A1", "Ankh"); doubt {
+		t.Error("a corrected sign was marked doubtful")
+	}
+	if _, _, _, ok := g.ResolveSign("Q99Z", "a bird standing"); ok {
 		t.Error("an ambiguous description with a bad code resolved")
+	}
+}
+
+func TestMarkDoubtful(t *testing.T) {
+	g := testGlyphReader()
+	a, _ := g.Read(ankh + " " + man + " " + loaf)
+	if a.Transliteration != "ꜥnḫ ḏi̯" { // the classifier man is not read
+		t.Fatalf("before = %q", a.Transliteration)
+	}
+	a.MarkDoubtful(map[rune]bool{[]rune(man)[0]: true, []rune(loaf)[0]: true})
+	if a.Transliteration != "ꜥnḫ ? ?" || a.Read != 1 {
+		t.Errorf("after = %q (read %d)", a.Transliteration, a.Read)
+	}
+	if w := a.Words[2]; w.Method != GlyphUnread || w.Form != "" || w.Count != 0 || !w.Signs[0].Doubtful {
+		t.Errorf("doubtful word = %+v", w)
 	}
 }
