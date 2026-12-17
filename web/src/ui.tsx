@@ -11,7 +11,9 @@ type IconName =
   | "info"
   | "alert"
   | "book"
-  | "chevron";
+  | "chevron"
+  | "image"
+  | "close";
 
 const paths: Record<IconName, ReactNode> = {
   sparkles: (
@@ -49,6 +51,14 @@ const paths: Record<IconName, ReactNode> = {
     </>
   ),
   chevron: <path d="M8 10l4 4 4-4" />,
+  image: (
+    <>
+      <rect x="3" y="4" width="18" height="16" rx="2.5" />
+      <circle cx="9" cy="9.5" r="1.8" />
+      <path d="M21 16l-5.5-5.5L5 20" />
+    </>
+  ),
+  close: <path d="M6 6l12 12M18 6L6 18" />,
 };
 
 export function Icon({ name, size = 18 }: { name: IconName; size?: number }) {

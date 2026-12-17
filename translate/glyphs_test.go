@@ -147,7 +147,7 @@ func fakeModel(t *testing.T, signs, english string) *httptest.Server {
 
 func TestReadImageUsesCorpus(t *testing.T) {
 	srv := fakeModel(t,
-		`{"signs":[{"code":"S34","description":"ankh"},"X8: conical loaf",{"code":"Q99Z","description":"?"}],"notes":""}`,
+		`{"signs":[{"code":"S34","description":"ankh"},"X8: conical loaf}]}, {",{"code":"Q99Z","description":"?"}],"notes":""}`,
 		`{"english":"hwt-w","notes":""}`)
 	defer srv.Close()
 	r := &HieroglyphReader{BaseURL: srv.URL, Model: "vision", Glyphs: testGlyphReader()}

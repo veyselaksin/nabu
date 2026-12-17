@@ -176,6 +176,7 @@ type seenSign struct {
 func parseSeenSign(raw json.RawMessage) (seenSign, bool) {
 	var s seenSign
 	if err := json.Unmarshal(raw, &s); err == nil {
+		s.Description = cleanSeen(s.Description)
 		return s, strings.TrimSpace(s.Code+s.Description) != ""
 	}
 	var text string
@@ -184,8 +185,14 @@ func parseSeenSign(raw json.RawMessage) (seenSign, bool) {
 	}
 	code, rest, _ := strings.Cut(strings.TrimSpace(text), " ")
 	s.Code = strings.Trim(code, ":,;-()")
-	s.Description = strings.TrimSpace(strings.TrimLeft(rest, ":-–— "))
+	s.Description = cleanSeen(strings.TrimLeft(rest, ":-–— "))
 	return s, s.Code != ""
+}
+
+// cleanSeen drops JSON debris a small model leaves in a description
+// ("… 'life'}]}, {").
+func cleanSeen(d string) string {
+	return strings.TrimSpace(strings.TrimRight(strings.TrimSpace(d), "{}[],\"' "))
 }
 
 // fromAnalysis completes a corpus reading: the English from a model given

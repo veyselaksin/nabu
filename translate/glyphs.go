@@ -508,15 +508,15 @@ func (g *GlyphReader) ResolveSign(code, description string) (r rune, note string
 		// Only a sign whose own description is known can contradict the
 		// model's description.
 		if codeScore == 0 && len(g.descWords[byCode]) > 0 {
-			return byCode, fmt.Sprintf("described as %q, which does not match %s (%s)", description, label, g.Sign(byCode).Description), true, true
+			return byCode, fmt.Sprintf("described as %q, which does not match %s (%s)", description, label, strings.TrimRight(g.Sign(byCode).Description, ".")), true, true
 		}
 		return byCode, "", false, true
 	case strong:
 		s := g.Sign(best)
 		if label == "" {
-			return best, fmt.Sprintf("identified as %s (%s) from the description %q", s.Code, s.Description, description), false, true
+			return best, fmt.Sprintf("identified as %s (%s) from the description %q", s.Code, strings.TrimRight(s.Description, "."), description), false, true
 		}
-		return best, fmt.Sprintf("reported as %s but described as %q; read as %s (%s), which matches the description", label, description, s.Code, s.Description), false, true
+		return best, fmt.Sprintf("reported as %s but described as %q; read as %s (%s), which matches the description", label, description, s.Code, strings.TrimRight(s.Description, ".")), false, true
 	}
 	return 0, "", false, false
 }

@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { useEffect, useId, useRef, useState, type DragEvent, type FormEvent, type KeyboardEvent, type RefObject } from "react";
 import {
   ApiError,
   listRulesets,
@@ -120,6 +120,29 @@ export function App() {
     return () => URL.revokeObjectURL(url);
   }, [imageFile]);
 
+  function chooseImage(file: File | null) {
+    setReading(null);
+    clearReading();
+    if (imageRef.current) imageRef.current.value = "";
+    if (file && !IMAGE_TYPES.includes(file.type)) {
+      setReadError("Use a JPEG, PNG, or GIF image.");
+      return;
+    }
+    setImageFile(file);
+    setReadError(file && file.size > MAX_IMAGE_BYTES ? "Choose an image smaller than 10 MB." : null);
+  }
+
+  // In the image tab, an image pasted anywhere on the page is picked.
+  useEffect(() => {
+    if (inputMode !== "image" || busy !== null) return;
+    const onPaste = (e: ClipboardEvent) => {
+      const file = Array.from(e.clipboardData?.files ?? []).find((f) => f.type.startsWith("image/"));
+      if (file) { e.preventDefault(); chooseImage(file); }
+    };
+    window.addEventListener("paste", onPaste);
+    return () => window.removeEventListener("paste", onPaste);
+  });
+
   const selected = rulesets.find((r) => r.id === ruleset);
   const langRulesets = rulesets.filter((r) => r.language === lang.code);
   const ready = new Set(rulesets.map((r) => r.language));
@@ -222,7 +245,7 @@ export function App() {
   async function onSpeak() {
     setBusy("speak");
     setError(null);
-    const glyphsDone = refreshGlyphs(text);
+    const glyphsDone = reading ? Promise.resolve() : refreshGlyphs(text);
     try {
       const r = await speak(text, ruleset);
       setSpoken({ ...r, url: URL.createObjectURL(r.audio) });
@@ -245,7 +268,18 @@ export function App() {
     setReading(null);
     setReadError(null);
     try {
-      setReading(inputMode === "image" ? await readHieroglyphImage(imageFile!) : await readHieroglyphText(hieroglyphText));
+      const res = inputMode === "image" ? await readHieroglyphImage(imageFile!) : await readHieroglyphText(hieroglyphText);
+      setReading(res);
+      // Pronounce the words that were read, so that Listen works here too.
+      const words = readWords(res.transliteration);
+      if (words && ruleset !== "") {
+        setText(words);
+        try {
+          setResult(await toIPA(words, ruleset));
+        } catch (err) {
+          setError(explain(err, selected));
+        }
+      }
     } catch (err) {
       setReadError(message(err));
     } finally {
@@ -280,7 +314,7 @@ export function App() {
   const testVoice = voice?.model?.languages.includes("synthetic") === true;
   const translateAvailable = translatorInfo?.available === true;
   const canTranslate = busy === null && translateAvailable && english.trim() !== "";
-  const canRead = busy === null && readerInfo?.available === true && (inputMode === "image" ? imageFile !== null && imageFile.size <= 10 * 1024 * 1024 : hieroglyphText.trim() !== "");
+  const canRead = busy === null && readerInfo?.available === true && (inputMode === "image" ? imageFile !== null && imageFile.size <= MAX_IMAGE_BYTES : hieroglyphText.trim() !== "");
 
   const translatorStatus: Status = translatorInfo === null ? "pending" : translateAvailable ? "ok" : "off";
   const voiceStatus: Status = voice === null ? "pending" : speakAvailable ? "ok" : "off";
@@ -356,9 +390,9 @@ export function App() {
                     onChange={(e) => editText(e.target.value)} onKeyDown={submitOnModEnter} rows={4} maxLength={2000}
                     disabled={busy !== null} spellCheck={false} autoCapitalize="off" placeholder="Enter a transliteration…" lang={`${lang.code}-Latn`} />
                 ) : inputMode === "hieroglyphs" ? (
-                  <textarea id={ids.hieroglyphs} className="writing-field glyph-input" value={hieroglyphText} onChange={(e) => { setHieroglyphText(e.target.value); setReading(null); setReadError(null); }} onKeyDown={submitOnModEnter} rows={4} maxLength={4000} disabled={busy !== null} lang="egy-Egyp" placeholder="Paste or enter hieroglyphs…" />
+                  <textarea id={ids.hieroglyphs} className="writing-field glyph-input" value={hieroglyphText} onChange={(e) => { setHieroglyphText(e.target.value); setReading(null); setReadError(null); clearReading(); }} onKeyDown={submitOnModEnter} rows={4} maxLength={4000} disabled={busy !== null} lang="egy-Egyp" placeholder="Paste or enter hieroglyphs…" />
                 ) : (
-                  <div className="image-input"><input ref={imageRef} id={ids.image} type="file" accept="image/jpeg,image/png,image/gif" disabled={busy !== null} onChange={(e) => { const file=e.target.files?.[0] ?? null; setImageFile(file); setReading(null); setReadError(file && file.size > 10*1024*1024 ? "Choose an image smaller than 10 MB." : null); }} />{imagePreview && <img src={imagePreview} alt="Selected hieroglyph source" />}</div>
+                  <ImagePicker inputId={ids.image} inputRef={imageRef} file={imageFile} preview={imagePreview} disabled={busy !== null} onPick={chooseImage} />
                 )}
                 {(inputMode === "english" || inputMode === "transliteration" || inputMode === "hieroglyphs") && <div className="writing-meta"><span>{inputMode === "english" ? "English → " + lang.period : inputMode === "transliteration" ? lang.convention : "Unicode hieroglyphs"}</span><span>{(inputMode === "english" ? english : inputMode === "transliteration" ? text : hieroglyphText).length.toLocaleString()} / {inputMode === "hieroglyphs" ? "4,000" : "2,000"}</span></div>}
               </div>
@@ -376,8 +410,7 @@ export function App() {
                 </div>
               </div>}
 
-              {inputMode === "image" && imageFile && <button type="button" className="text-button" onClick={() => { setImageFile(null); if(imageRef.current) imageRef.current.value=""; }}>Remove image</button>}
-              {inputMode === "image" && <p className="setting-help">JPEG, PNG, or GIF · up to 10 MB. The configured vision model receives this image.</p>}
+              {inputMode === "image" && <p className="setting-help">The image goes only to the configured vision model ({readerInfo?.model ?? "not configured"}).</p>}
               {inputMode === "hieroglyphs" && <p className="setting-help">Unicode Egyptian hieroglyphs · up to 4,000 characters.</p>}
               {isEnglish && (translatorInfo?.models?.length ?? 0) > 0 && (
                 <div className="reading-settings">
@@ -424,7 +457,7 @@ export function App() {
                 <div className="reading-empty"><span className="empty-emblem working-emblem" aria-hidden="true">𓋹</span><h2>{busy === "translate" ? "Finding the words…" : busy === "read" || busy === "read-image" ? "Reading the inscription…" : "Bringing the script to life…"}</h2><p>{busy === "read" || busy === "read-image" ? "Identifying signs and preparing a cautious English reading." : "Your script and pronunciation will appear together here."}</p><span className="loading-dots" aria-hidden="true">· · ·</span></div>
               ) : (
                 <>
-                  {reading && <div className="hieroglyph-reading"><div className="output-label"><span className="small-label">English reading · {reading.model}</span>{reading.english && <CopyButton text={reading.english} label="English translation" />}</div><p className="reading-english">{reading.english || <span className="muted">No reliable English reading.</span>}</p><div className="output-label"><span className="small-label">{reading.method === "corpus" ? "Transliteration · from attested corpus spellings" : "Suggested transliteration · unchecked model reading"}</span><CopyButton text={reading.transliteration} label="transliteration" /></div><p className="translit reading-translit-output" lang="egy-Latn">{reading.transliteration}</p>{reading.words && reading.words.length > 0 && <ReadingWords words={reading.words} image={Boolean(reading.vision_model)} />}{reading.warnings?.map((w, i) => <Notice kind="warn" key={i}>{w}</Notice>)}{reading.notes && <p className="reference">{reading.notes}</p>}{(reading.vision_model || reading.method === "model") && <Notice kind="warn">Machine vision can misidentify signs. This is a tentative reading; check it against the original inscription and specialist sources.</Notice>}<button type="button" className="btn btn-secondary" disabled={!reading.transliteration} onClick={() => { setText(reading.transliteration); setInputMode("transliteration"); setReading(null); }}>Explore pronunciation <Icon name="arrow" size={14} /></button></div>}
+                  {reading && <div className="hieroglyph-reading"><div className="output-label"><span className="small-label">English reading · {reading.model}</span>{reading.english && <CopyButton text={reading.english} label="English translation" />}</div><p className="reading-english">{reading.english || <span className="muted">No reliable English reading.</span>}</p><div className="output-label"><span className="small-label">{reading.method === "corpus" ? "Transliteration · from attested corpus spellings" : "Suggested transliteration · unchecked model reading"}</span><CopyButton text={reading.transliteration} label="transliteration" /></div><p className="translit reading-translit-output" lang="egy-Latn">{reading.transliteration}</p>{reading.words && reading.words.length > 0 && <ReadingWords words={reading.words} image={Boolean(reading.vision_model)} />}{reading.notes && <p className="reference">{reading.notes}</p>}{reading.warnings && reading.warnings.length > 0 && <Notice kind="warn">{reading.warnings.length === 1 ? reading.warnings[0] : <><strong className="notice-title">Check before you rely on this reading</strong><ul className="notice-list">{reading.warnings.map((w, i) => <li key={i}>{w}</li>)}</ul></>}</Notice>}{reading.method === "model" && <Notice kind="warn">Machine vision can misidentify signs. This is a tentative reading; check it against the original inscription and specialist sources.</Notice>}<button type="button" className="btn btn-secondary" disabled={!readWords(reading.transliteration)} onClick={() => { setText(readWords(reading.transliteration)); setInputMode("transliteration"); setReading(null); }}>Explore pronunciation <Icon name="arrow" size={14} /></button></div>}
                   {readError && <Notice kind="error">{readError}</Notice>}
                   {glyphError && <Notice kind="error">{glyphError}</Notice>}
                   {glyphs && !glyphError && <><div className="output-label"><span className="small-label">Written in {lang.script.toLowerCase()}</span><CopyButton text={glyphs.hieroglyphs} label={lang.script.toLowerCase()} /></div><Hieroglyphs result={glyphs} /></>}
@@ -432,7 +465,7 @@ export function App() {
                     <span className="empty-emblem" aria-hidden="true">𓋹</span><h2>{inputMode === "image" || inputMode === "hieroglyphs" ? "Read an ancient inscription." : "A new life for ancient words."}</h2><p>{inputMode === "image" || inputMode === "hieroglyphs" ? "The reader will suggest a transliteration and English meaning." : isEnglish ? "Enter a phrase or choose an example to explore its script and sound." : "Render your transliteration to explore its script and pronunciation."}</p>
                     <span className="empty-path">Words <span>→</span> Script <span>→</span> Sound</span>
                   </div>}
-                  {hasReading && <div className="transliteration-result"><div><span className="small-label">Transliteration</span><p lang={`${lang.code}-Latn`}>{text}</p></div><button type="button" className="text-button" disabled={busy !== null} onClick={() => { setInputMode("transliteration"); requestAnimationFrame(() => textRef.current?.focus()); }}>Edit<Icon name="arrow" size={13} /></button></div>}
+                  {hasReading && !reading && <div className="transliteration-result"><div><span className="small-label">Transliteration</span><p lang={`${lang.code}-Latn`}>{text}</p></div><button type="button" className="text-button" disabled={busy !== null} onClick={() => { setInputMode("transliteration"); requestAnimationFrame(() => textRef.current?.focus()); }}>Edit<Icon name="arrow" size={13} /></button></div>}
                   {error && <Notice kind="error">{error}</Notice>}
                 </>
               )}
@@ -476,6 +509,75 @@ export function App() {
 // The tie bar U+0361 (t͡ʃ, d͡ʒ) is missing from every web font subset we ship,
 // so browsers draw it as boxes. Display drops it ("tʃ" is also standard IPA);
 // copy and speech keep the exact string.
+
+
+const IMAGE_TYPES = ["image/jpeg", "image/png", "image/gif"];
+const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
+
+function formatBytes(n: number) {
+  return n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`;
+}
+
+// Drop zone and preview for the image to read. The native file input stays
+// in the DOM (hidden) so the label, keyboard and screen readers still work.
+function ImagePicker({ inputId, inputRef, file, preview, disabled, onPick }: {
+  inputId: string;
+  inputRef: RefObject<HTMLInputElement | null>;
+  file: File | null;
+  preview: string;
+  disabled: boolean;
+  onPick: (file: File | null) => void;
+}) {
+  const [dragging, setDragging] = useState(false);
+  const [size, setSize] = useState<{ w: number; h: number } | null>(null);
+  const open = () => inputRef.current?.click();
+  const drop = (e: DragEvent) => {
+    e.preventDefault();
+    setDragging(false);
+    if (!disabled) onPick(e.dataTransfer.files?.[0] ?? null);
+  };
+  const dragProps = {
+    onDragOver: (e: DragEvent) => { e.preventDefault(); if (!disabled) setDragging(true); },
+    onDragLeave: () => setDragging(false),
+    onDrop: drop,
+  };
+  const input = <input ref={inputRef} id={inputId} className="visually-hidden" type="file" accept={IMAGE_TYPES.join(",")} disabled={disabled}
+    onChange={(e) => onPick(e.target.files?.[0] ?? null)} />;
+
+  if (!file) {
+    return (
+      <label htmlFor={inputId} className={`image-drop${dragging ? " image-drop-active" : ""}${disabled ? " image-drop-disabled" : ""}`} {...dragProps}>
+        {input}
+        <span className="image-drop-icon" aria-hidden="true"><Icon name="image" size={26} /></span>
+        <span className="image-drop-title">{dragging ? "Drop the image here" : "Drop a photo of an inscription"}</span>
+        <span className="image-drop-hint">or paste it, or</span>
+        <span className="btn btn-secondary image-drop-button">Choose image</span>
+        <span className="image-drop-formats">JPEG, PNG or GIF · up to 10 MB · one line of clear signs reads best</span>
+      </label>
+    );
+  }
+  return (
+    <div className={`image-card${dragging ? " image-drop-active" : ""}`} {...dragProps}>
+      {input}
+      <div className="image-card-frame">
+        {preview && <img src={preview} alt="Selected inscription" onLoad={(e) => setSize({ w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight })} />}
+      </div>
+      <div className="image-card-bar">
+        <div className="image-card-meta">
+          <span className="image-card-name" title={file.name}>{file.name}</span>
+          <span className="image-card-details">{formatBytes(file.size)}{size ? ` · ${size.w} × ${size.h}` : ""}</span>
+        </div>
+        <div className="image-card-actions">
+          <button type="button" className="btn btn-secondary btn-small" disabled={disabled} onClick={open}><Icon name="image" size={14} />Replace</button>
+          <button type="button" className="icon-button" disabled={disabled} onClick={() => { setSize(null); onPick(null); }} aria-label="Remove image" title="Remove image"><Icon name="close" size={16} /></button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// The words that were read: unread signs ("?") cannot be pronounced.
+const readWords = (translit: string) => translit.split(/\s+/).filter((w) => w && w !== "?").join(" ");
 
 const METHOD_LABEL: Record<GlyphWord["method"], string> = {
   corpus: "attested",
