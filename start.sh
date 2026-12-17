@@ -16,7 +16,8 @@
 #      and vision model (NABU_VISION_MODEL, ~3.2 GB) for image reading
 #      and, if the vector index exists (make corpus rag-index), the
 #      embedding model it was built with (EMBED_MODEL, ~640 MB)
-#   6. API on :8080, then the web demo on :5173       make run-api / run-web
+#   6. Qdrant on :6333 when a vector index exists    docker compose up qdrant
+#   7. API on :8080, then the web demo on :5173       make run-api / run-web
 #
 # Where heavy files go: with MODELS_ROOT set (in the environment or in .env),
 # datasets/checkpoints under $MODELS_ROOT/projects/nabu and Ollama models under
@@ -225,7 +226,31 @@ if [ -z "$skip_llm" ] || [ "$NABU_VISION_URL" = "http://127.0.0.1:11434/v1" ]; t
 	fi
 fi
 
-# ── 6: api + web ────────────────────────────────────────────────────────
+# ── 6: vector database ─────────────────────────────────────────────────
+# Match run-api's index and URL overrides, including when Ollama is remote.
+rag_index="${NABU_RAG_INDEX:-$(make_var RAG_INDEX)}"
+if [ -n "${NABU_RAG_INDEX:-}" ] || [ -f "$rag_index/manifest.json" ]; then
+	vector_url="${NABU_VECTOR_URL:-$(make_var VECTOR_URL)}"
+	vector_url="${vector_url%/}"
+	if curl -fsS --max-time 5 -o /dev/null "$vector_url/readyz" 2>/dev/null; then
+		ok "Qdrant at $vector_url (already running; left running on exit)"
+	else
+		case "$vector_url" in
+		"http://127.0.0.1:${QDRANT_PORT:-6333}" | "http://localhost:${QDRANT_PORT:-6333}") ;;
+		*) die "Qdrant is unavailable at $vector_url. Start that server, or use NABU_VECTOR_URL=http://127.0.0.1:${QDRANT_PORT:-6333} for automatic local startup." ;;
+		esac
+		port_busy "${QDRANT_PORT:-6333}" && die "Qdrant is not ready and port ${QDRANT_PORT:-6333} is already in use; check the existing server."
+		need docker "install and start Docker Desktop to run Qdrant"
+		docker compose version >/dev/null 2>&1 || die "Docker Compose is unavailable; install Docker Desktop."
+		docker info >/dev/null 2>&1 || die "Docker is not running; start Docker Desktop and retry ./start.sh."
+		step "starting Qdrant at $vector_url"
+		run qdrant "$dim" docker compose up --no-deps qdrant
+		wait_http qdrant "$vector_url/readyz" 180
+		ok "Qdrant at $vector_url"
+	fi
+fi
+
+# ── 7: api + web ────────────────────────────────────────────────────────
 step "starting the API"
 run api "$green" make -s run-api
 wait_http api "$API_URL/healthz" 180 # the first start compiles the server

@@ -172,12 +172,17 @@ make lexicon
 go run ./script/cmd/nabu-script --lexicon "$(make -s paths | sed -n 's/^NABU_DATA_DIR=//p')/tla/lexicon-egy.tsv" "ꜥnḫ"
 ```
 
-The whole stack (Ollama, API, web demo) with one command. It downloads what is
+The whole stack (Ollama, Qdrant when a vector index exists, API, web demo) with one command. It downloads what is
 missing first (TLA corpus, ONNX Runtime, the ~2.5 GB language model, and the
 ~3.2 GB vision model), prefixes
 each service's output like `docker compose`, and Ctrl-C stops everything.
 Needs Go, Node.js and [Ollama](https://ollama.com); set `MODELS_ROOT` in `.env`
 to keep the heavy files on another drive (see [.env.example](.env.example)):
+
+Semantic retrieval also needs Docker Desktop running. The launcher starts local
+Qdrant through Docker Compose and waits for readiness before starting the API.
+An already available Qdrant server is reused and left running on exit; a custom
+remote `NABU_VECTOR_URL` must be started separately.
 
 ```sh
 ./start.sh                  # → http://localhost:5173
