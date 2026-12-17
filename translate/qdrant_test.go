@@ -50,6 +50,31 @@ func TestQdrantFailureInvalidatesEvaluation(t *testing.T) {
 	}
 }
 
+func TestQdrantLoadRejectsEmptyCollection(t *testing.T) {
+	manifest := VectorManifest{Model: "qwen3-embedding:fake", Dims: 2, Docs: 5, Built: time.Now()}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/collections/nabu_egy":
+			_ = json.NewEncoder(w).Encode(map[string]any{"result": map[string]any{"config": map[string]any{"params": map[string]any{"vectors": map[string]any{"size": 2}}}}})
+		case r.Method == http.MethodPost && r.URL.Path == "/collections/nabu_egy/points/scroll":
+			_ = json.NewEncoder(w).Encode(map[string]any{"result": map[string]any{"points": []any{}, "next_page_offset": nil}})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	dir := t.TempDir()
+	raw, _ := json.Marshal(manifest)
+	if err := os.WriteFile(filepath.Join(dir, "manifest.json"), raw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadQdrant(context.Background(), dir, QdrantOptions{URL: server.URL, Collection: "nabu_egy"}); err == nil {
+		t.Fatal("LoadQdrant accepted an empty collection")
+	}
+}
+
 func TestQdrantLoadAndSearch(t *testing.T) {
 	doc := Doc{ID: "tla:1", Kind: KindSentence, Source: "tla", Stage: "earlier", Translit: "nfr", German: "gut"}
 	manifest := VectorManifest{Model: "qwen3-embedding:fake", Dims: 2, Docs: 1, Built: time.Now(), Kinds: map[string]int{KindSentence: 1}}

@@ -15,6 +15,8 @@ import (
 
 	"github.com/veyselaksin/nabu/api/internal/config"
 	"github.com/veyselaksin/nabu/api/internal/server"
+	"github.com/veyselaksin/nabu/data/tla"
+	"github.com/veyselaksin/nabu/data/unikemet"
 	"github.com/veyselaksin/nabu/g2p"
 	"github.com/veyselaksin/nabu/g2p/rules"
 	"github.com/veyselaksin/nabu/script"
@@ -71,8 +73,30 @@ func run() error {
 		MaxTextRunes:   cfg.MaxTextRunes,
 		RequestTimeout: cfg.RequestTimeout,
 	}
+	// The TLA corpus serves translation (retrieval, vocabulary check) and the
+	// hieroglyph reader (attested spellings). Read it once.
+	var sentences []tla.Sentence
+	if cfg.TLACorpus != "" {
+		if sentences, err = translate.ReadTLA(cfg.TLACorpus); err != nil {
+			return fmt.Errorf("loading TLA corpus (NABU_TLA_CORPUS): %w", err)
+		}
+	}
+	var reader *translate.HieroglyphReader
 	if cfg.VisionURL != "" {
-		opts.Reader = &translate.HieroglyphReader{BaseURL: cfg.VisionURL, Model: cfg.VisionModel, APIKey: cfg.LLMAPIKey, HTTP: &http.Client{Timeout: cfg.TranslateTimeout}}
+		reader = &translate.HieroglyphReader{BaseURL: cfg.VisionURL, Model: cfg.VisionModel, APIKey: cfg.LLMAPIKey, HTTP: &http.Client{Timeout: cfg.TranslateTimeout}}
+		if sentences != nil {
+			var signs map[rune]*unikemet.Record
+			if cfg.Unikemet != "" {
+				if signs, err = translate.LoadUnikemet(cfg.Unikemet); err != nil {
+					return fmt.Errorf("loading Unikemet (NABU_UNIKEMET): %w", err)
+				}
+			}
+			reader.Glyphs = translate.NewGlyphReader(sentences, signs)
+			log.Info("hieroglyphs are read from the corpus", "spellings", reader.Glyphs.Spellings(), "sign_data", reader.Glyphs.HasSignData())
+		} else {
+			log.Warn("NABU_TLA_CORPUS is not set: the vision model reads hieroglyphs unchecked")
+		}
+		opts.Reader = reader
 		log.Info("hieroglyph reader enabled", "vision_url", cfg.VisionURL, "vision_model", cfg.VisionModel)
 	} else {
 		log.Info("hieroglyph reader disabled: configure NABU_VISION_URL and NABU_VISION_MODEL")
@@ -113,10 +137,7 @@ func run() error {
 
 	opts.TranslateTimeout = cfg.TranslateTimeout
 	if cfg.LLMURL != "" {
-		index, err := translate.LoadIndex(cfg.TLACorpus)
-		if err != nil {
-			return fmt.Errorf("loading TLA corpus (NABU_TLA_CORPUS): %w", err)
-		}
+		index := translate.NewIndex(sentences)
 		client := &translate.Client{BaseURL: cfg.LLMURL, Model: cfg.LLMModel, APIKey: cfg.LLMAPIKey,
 			HTTP: &http.Client{}}
 		topts := translate.Options{}
@@ -141,7 +162,16 @@ func run() error {
 					"embed_model", cfg.EmbedModel, "embed_url", cfg.EmbedURL)
 			}
 		}
-		opts.Translator = translate.New(client, index, topts)
+		translator := translate.New(client, index, topts)
+		opts.Translator = translator
+		if reader != nil {
+			// The text model words the English of hieroglyph readings, with
+			// meanings from the dictionary the vector index holds.
+			reader.Text, reader.TextModel = client, cfg.LLMModel
+			if reader.Glyphs != nil {
+				reader.Glyphs.Gloss = translator.LemmaGloss
+			}
+		}
 		opts.TranslatorPing = client
 		log.Info("translation enabled", "llm_url", cfg.LLMURL, "model", cfg.LLMModel, "retrieval", retrieval,
 			"examples", index.Len(), "forms", index.Forms(), "corpus", cfg.TLACorpus)

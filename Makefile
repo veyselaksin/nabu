@@ -134,6 +134,7 @@ run-api: ## Run the API on :8080 (uses $(LEXICON), $(MODEL), $(TLA) + $(LLM_URL)
 	NABU_LEXICON="$${NABU_LEXICON:-$$(have "$(LEXICON)")}" \
 	NABU_TTS_MODEL="$${NABU_TTS_MODEL:-$$(have "$(API_MODEL)")}" \
 	NABU_TLA_CORPUS="$${NABU_TLA_CORPUS:-$$tla}" \
+	NABU_UNIKEMET="$${NABU_UNIKEMET:-$$(have "$(NABU_DATA_DIR)/unikemet/Unikemet.txt")}" \
 	NABU_LLM_URL="$${NABU_LLM_URL:-$${tla:+$(LLM_URL)}}" \
 	NABU_LLM_MODEL="$${NABU_LLM_MODEL:-$(LLM_MODEL)}" \
 	NABU_RAG_INDEX="$${NABU_RAG_INDEX:-$$([ -f "$(RAG_INDEX)/manifest.json" ] && printf '%s' "$(RAG_INDEX)")}" \

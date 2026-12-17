@@ -1,6 +1,8 @@
 package translate
 
 import (
+	"github.com/veyselaksin/nabu/data/tla"
+
 	"sort"
 	"strings"
 	"unicode"
@@ -22,6 +24,7 @@ type GlossIndex struct {
 	entries  []Doc
 	byPhrase map[string][]glossRef // normalized gloss phrase → entries
 	byID     map[string]int
+	byLemma  map[string][]int // normalized lemma transliteration → entries
 	freq     func(id string) int
 }
 
@@ -37,7 +40,7 @@ func NewGlossIndex(docs []Doc, freq func(id string) int) *GlossIndex {
 	if freq == nil {
 		freq = func(string) int { return 0 }
 	}
-	g := &GlossIndex{byPhrase: map[string][]glossRef{}, byID: map[string]int{}, freq: freq}
+	g := &GlossIndex{byPhrase: map[string][]glossRef{}, byID: map[string]int{}, byLemma: map[string][]int{}, freq: freq}
 	for _, d := range docs {
 		if d.Kind != KindLexicon || d.Stage == "coptic" {
 			continue
@@ -45,6 +48,9 @@ func NewGlossIndex(docs []Doc, freq func(id string) int) *GlossIndex {
 		i := len(g.entries)
 		g.entries = append(g.entries, d)
 		g.byID[d.ID] = i
+		if l := tla.NormalizeForm(d.Translit); l != "" {
+			g.byLemma[l] = append(g.byLemma[l], i)
+		}
 		seen := map[string]bool{}
 		for _, text := range []string{d.English, d.German} {
 			for n, ph := range glossPhrases(text) {
@@ -56,6 +62,36 @@ func NewGlossIndex(docs []Doc, freq func(id string) int) *GlossIndex {
 		}
 	}
 	return g
+}
+
+// ByLemma returns the entry for a lemma written translit (e.g. "rḏi̯"),
+// for corpus lemma IDs the dictionary does not use. Among homonyms it
+// prefers entries with an English meaning, then the more frequent.
+func (g *GlossIndex) ByLemma(translit string) (Doc, bool) {
+	if g == nil {
+		return Doc{}, false
+	}
+	best := -1
+	for _, i := range g.byLemma[tla.NormalizeForm(translit)] {
+		if best < 0 {
+			best = i
+			continue
+		}
+		a, b := g.entries[i], g.entries[best]
+		if (a.English != "") != (b.English != "") {
+			if a.English != "" {
+				best = i
+			}
+			continue
+		}
+		if g.freq(a.ID) > g.freq(b.ID) {
+			best = i
+		}
+	}
+	if best < 0 {
+		return Doc{}, false
+	}
+	return g.entries[best], true
 }
 
 // Entry returns the entry with this ID.

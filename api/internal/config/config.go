@@ -55,6 +55,10 @@ type Config struct {
 	// used for retrieval and the vocabulary check. Required with LLMURL.
 	// Env: NABU_TLA_CORPUS.
 	TLACorpus string
+	// Unikemet is the Unicode Unikemet.txt fetched by `make data-fetch`.
+	// With TLACorpus it gives the hieroglyph reader sign codes, descriptions
+	// and values. Optional. Env: NABU_UNIKEMET.
+	Unikemet string
 	// RAGIndex is the vector index built by `nabu-translate index`. If set,
 	// translation retrieves by meaning (embeddings) as well as by German
 	// keywords, and adds dictionary entries. Env: NABU_RAG_INDEX.
@@ -91,6 +95,7 @@ func FromEnv(getenv func(string) string) (Config, error) {
 		VisionURL:            strings.TrimSpace(getenv("NABU_VISION_URL")),
 		VisionModel:          strings.TrimSpace(getenv("NABU_VISION_MODEL")),
 		TLACorpus:            strings.TrimSpace(getenv("NABU_TLA_CORPUS")),
+		Unikemet:             strings.TrimSpace(getenv("NABU_UNIKEMET")),
 		RAGIndex:             strings.TrimSpace(getenv("NABU_RAG_INDEX")),
 		EmbedURL:             strings.TrimSpace(getenv("NABU_EMBED_URL")),
 		EmbedModel:           strings.TrimSpace(getenv("NABU_EMBED_MODEL")),

@@ -57,11 +57,42 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return body as T;
 }
 
+export interface GlyphSign {
+  glyph: string;
+  code?: string;
+  description?: string;
+  function?: string;
+  value?: string;
+  /** How the vision model described the sign (image readings). */
+  seen?: string;
+}
+
+export interface GlyphWord {
+  hieroglyphs: string;
+  form?: string;
+  /** corpus: attested spelling · sign: sign value only · classifier · unread */
+  method: "corpus" | "sign" | "classifier" | "unread";
+  count?: number;
+  total?: number;
+  alternatives?: { form: string; count: number }[];
+  lemma?: string;
+  gloss?: string;
+  signs: GlyphSign[];
+}
+
 export interface HieroglyphReading {
   transliteration: string;
   english: string;
   notes?: string;
+  /** Model that wrote the English. */
   model: string;
+  /** Model that identified the signs of an image. */
+  vision_model?: string;
+  /** corpus: signs read from the corpus · model: unchecked model reading */
+  method: "corpus" | "model";
+  hieroglyphs?: string;
+  words?: GlyphWord[];
+  warnings?: string[];
 }
 
 export interface ReaderInfo {

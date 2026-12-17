@@ -14,6 +14,7 @@ import {
   type DataSource,
   type G2PResult,
   type HieroglyphReading,
+  type GlyphWord,
   type ReaderInfo,
   type RenderResult,
   type RenderedWord,
@@ -423,7 +424,7 @@ export function App() {
                 <div className="reading-empty"><span className="empty-emblem working-emblem" aria-hidden="true">𓋹</span><h2>{busy === "translate" ? "Finding the words…" : busy === "read" || busy === "read-image" ? "Reading the inscription…" : "Bringing the script to life…"}</h2><p>{busy === "read" || busy === "read-image" ? "Identifying signs and preparing a cautious English reading." : "Your script and pronunciation will appear together here."}</p><span className="loading-dots" aria-hidden="true">· · ·</span></div>
               ) : (
                 <>
-                  {reading && <div className="hieroglyph-reading"><div className="output-label"><span className="small-label">English reading · {reading.model}</span><CopyButton text={reading.english} label="English translation" /></div><p className="reading-english">{reading.english}</p><div className="output-label"><span className="small-label">Suggested transliteration</span><CopyButton text={reading.transliteration} label="transliteration" /></div><p className="translit reading-translit-output" lang="egy-Latn">{reading.transliteration}</p>{reading.notes && <p className="reference">{reading.notes}</p>}<Notice kind="warn">Machine vision can misidentify signs. This is a tentative reading; check it against the original inscription and specialist sources.</Notice><button type="button" className="btn btn-secondary" disabled={!reading.transliteration} onClick={() => { setText(reading.transliteration); setInputMode("transliteration"); setReading(null); }}>Explore pronunciation <Icon name="arrow" size={14} /></button></div>}
+                  {reading && <div className="hieroglyph-reading"><div className="output-label"><span className="small-label">English reading · {reading.model}</span>{reading.english && <CopyButton text={reading.english} label="English translation" />}</div><p className="reading-english">{reading.english || <span className="muted">No reliable English reading.</span>}</p><div className="output-label"><span className="small-label">{reading.method === "corpus" ? "Transliteration · from attested corpus spellings" : "Suggested transliteration · unchecked model reading"}</span><CopyButton text={reading.transliteration} label="transliteration" /></div><p className="translit reading-translit-output" lang="egy-Latn">{reading.transliteration}</p>{reading.words && reading.words.length > 0 && <ReadingWords words={reading.words} image={Boolean(reading.vision_model)} />}{reading.warnings?.map((w, i) => <Notice kind="warn" key={i}>{w}</Notice>)}{reading.notes && <p className="reference">{reading.notes}</p>}{(reading.vision_model || reading.method === "model") && <Notice kind="warn">Machine vision can misidentify signs. This is a tentative reading; check it against the original inscription and specialist sources.</Notice>}<button type="button" className="btn btn-secondary" disabled={!reading.transliteration} onClick={() => { setText(reading.transliteration); setInputMode("transliteration"); setReading(null); }}>Explore pronunciation <Icon name="arrow" size={14} /></button></div>}
                   {readError && <Notice kind="error">{readError}</Notice>}
                   {glyphError && <Notice kind="error">{glyphError}</Notice>}
                   {glyphs && !glyphError && <><div className="output-label"><span className="small-label">Written in {lang.script.toLowerCase()}</span><CopyButton text={glyphs.hieroglyphs} label={lang.script.toLowerCase()} /></div><Hieroglyphs result={glyphs} /></>}
@@ -445,7 +446,7 @@ export function App() {
                 </button>
               </div>
               <div aria-live="polite">
-                {result && !error && !working ? <div className="ipa-line"><output className="ipa">{result.complete === false ? "Incomplete reading" : result.ipa === "" ? "∅" : `/${result.ipa}/`}</output>{result.complete !== false && <CopyButton text={result.ipa} label="IPA" />}</div> : <p className="pronunciation-placeholder">{working ? "Preparing your reading…" : "Your pronunciation will appear here."}</p>}
+                {result && !error && !working ? <div className="ipa-line"><output className="ipa">{result.complete === false ? "Incomplete reading" : result.ipa === "" ? "∅" : `/${displayIPA(result.ipa)}/`}</output>{result.complete !== false && <CopyButton text={result.ipa} label="IPA" />}</div> : <p className="pronunciation-placeholder">{working ? "Preparing your reading…" : "Your pronunciation will appear here."}</p>}
                 {result?.complete === false && <Notice kind="warn">Some words have no unique sourced reading. Review the word details below; audio is unavailable for this result.</Notice>}
                 {spoken && !error && <figure className="player"><audio controls autoPlay src={spoken.url}>Your browser cannot play WAV audio.</audio><figcaption>{testVoice ? "Synthetic test tones" : "Synthetic reading"} · {spoken.model}<a href={spoken.url} download="nabu-reading.wav" className="text-button">Download WAV</a></figcaption></figure>}
               </div>
@@ -461,7 +462,7 @@ export function App() {
           <div className="evidence-body"><p className="reference">{selected.name} · v{selected.version}</p><p>{selected.reference}</p>
             {voice?.model?.description && <p className="reference">{voice.model.description}</p>}
             {result?.words && <div className="word-readings">{result.words.map((w, i) => <div className="word-reading" key={i}><div className="word-reading-head"><strong lang={`${lang.code}-Latn`}>{w.form}</strong><span className={`word-status status-${w.status}`}>{w.status}</span></div>
-              {w.alternatives.map((a,j) => <div className="reading-alternative" key={j}><span className="translit-sm">/{a.ipa}/</span><span>{a.label}</span><span className="reference">{a.source_ref.startsWith("https://") ? <a href={a.source_ref} target="_blank" rel="noreferrer">Source ↗</a> : a.source_ref} · {a.license}</span></div>)}
+              {w.alternatives.map((a,j) => <div className="reading-alternative" key={j}><span className="translit-sm">/{displayIPA(a.ipa)}/</span><span>{a.label}</span><span className="reference">{a.source_ref.startsWith("https://") ? <a href={a.source_ref} target="_blank" rel="noreferrer">Source ↗</a> : a.source_ref} · {a.license}</span></div>)}
             </div>)}</div>}
           </div>
         </details>}
@@ -470,6 +471,43 @@ export function App() {
     </div>
   );
 }
+
+
+// The tie bar U+0361 (t͡ʃ, d͡ʒ) is missing from every web font subset we ship,
+// so browsers draw it as boxes. Display drops it ("tʃ" is also standard IPA);
+// copy and speech keep the exact string.
+
+const METHOD_LABEL: Record<GlyphWord["method"], string> = {
+  corpus: "attested",
+  sign: "sign value only",
+  classifier: "classifier · not read",
+  unread: "unread",
+};
+
+// Dictionary entries list many senses; the first two say what a word means.
+const shortGloss = (g: string) => { const senses = g.split(";").map((x) => x.trim()).filter(Boolean); return senses.slice(0, 2).join("; ") + (senses.length > 2 ? "; …" : ""); };
+
+// One row per word: the signs (with code and description, and for images
+// what the vision model said it saw), the reading and its corpus evidence.
+function ReadingWords({ words, image }: { words: GlyphWord[]; image: boolean }) {
+  return (
+    <ol className="reading-words">
+      {words.map((w, i) => (
+        <li key={i} className={`reading-word reading-word-${w.method}`}>
+          <span className="glyphs reading-word-glyphs" lang="egy-Egyp">{w.hieroglyphs}</span>
+          <div className="reading-word-body">
+            <div><span className="translit" lang="egy-Latn">{w.form || "?"}</span> <span className="reading-word-method">{METHOD_LABEL[w.method]}{w.method === "corpus" && w.total ? ` · ${w.count} of ${w.total} occurrences` : ""}</span></div>
+            {w.gloss && <div className="reading-word-gloss" title={w.gloss}>{shortGloss(w.gloss)}</div>}
+            {w.alternatives && w.alternatives.length > 0 && <div className="reference">Also read: {w.alternatives.map((a) => `${a.form} (${a.count})`).join(", ")}</div>}
+            <div className="reference">{w.signs.map((s) => [s.code, s.description].filter(Boolean).join(" ") + (image && s.seen ? ` (model saw: “${s.seen}”)` : "")).join(" · ")}</div>
+          </div>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+const displayIPA = (ipa: string) => ipa.replaceAll("\u0361", "");
 
 function modeName(ruleset: RulesetInfo): string {
   if (ruleset.id === "egy-egyptological") return "Egyptological convention";
